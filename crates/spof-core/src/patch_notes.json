@@ -2,31 +2,12 @@
   {
     "version": "0.6.0",
     "date": "2026-11-28",
-    "title": "Painel de novidades",
+    "title": "Novas telas, painel de novidades e mais segurança",
     "highlights": [
       {
         "kind": "novo",
-        "text": "Painel de novidades: sempre que o app muda de versão, ele abre sozinho e mostra o que mudou."
+        "text": "Painel de novidades: sempre que o app muda de versão, ele abre sozinho e mostra o que mudou. O botão \"Novidades\", no fim da barra lateral (acima do cartão de sessão), reabre as notas quando você quiser, e uma bolinha avisa quando há notas ainda não vistas."
       },
-      {
-        "kind": "novo",
-        "text": "O botão \"Novidades\", no fim da barra lateral (acima do cartão de sessão), reabre as notas da versão atual e de versões anteriores quando você quiser."
-      },
-      {
-        "kind": "melhoria",
-        "text": "Uma bolinha no botão \"Novidades\" avisa quando há notas que você ainda não viu. Ela some ao fechar o painel."
-      },
-      {
-        "kind": "melhoria",
-        "text": "Em instalações novas o painel não abre: ele só aparece depois de uma atualização."
-      }
-    ]
-  },
-  {
-    "version": "0.5.0",
-    "date": "2026-11-28",
-    "title": "Redesign e mais controle sobre seus dados",
-    "highlights": [
       {
         "kind": "novo",
         "text": "Nova interface no desktop e no celular, com a mesma identidade visual nos dois aparelhos."
@@ -34,6 +15,10 @@
       {
         "kind": "novo",
         "text": "Busca global no desktop (atalho Ctrl K) por disciplinas, atividades e recursos já salvos neste aparelho."
+      },
+      {
+        "kind": "novo",
+        "text": "Páginas e livros HTML (e imagens SVG) salvos para uso offline agora abrem em um visualizador dentro do app, com o botão \"Ver offline\". Scripts e formulários dessas páginas são removidos."
       },
       {
         "kind": "novo",
@@ -49,6 +34,14 @@
       },
       {
         "kind": "melhoria",
+        "text": "Imagens, tabelas e blocos de código grandes dentro das disciplinas agora cabem na largura do conteúdo, em vez de escapar para fora da tela."
+      },
+      {
+        "kind": "melhoria",
+        "text": "Mais segurança: o conteúdo HTML que vem do Moodle é limpo antes de ser exibido, o app passou a ter uma política de segurança de conteúdo, e só abre links http(s) e arquivos de tipos conhecidos (PDF, imagens, documentos, áudio e vídeo) que estejam na pasta do app."
+      },
+      {
+        "kind": "melhoria",
         "text": "Histórico da fila de entregas com horários e a folga em relação ao prazo de cada atividade."
       },
       {
@@ -58,6 +51,10 @@
       {
         "kind": "melhoria",
         "text": "No Linux, o banco de dados e o cache passam a ficar nas pastas padrão XDG."
+      },
+      {
+        "kind": "melhoria",
+        "text": "Em instalações novas o painel de novidades não abre: ele só aparece depois de uma atualização."
       }
     ]
   }

@@ -403,7 +403,9 @@ fn json_embutido_e_valido() {
 
 #[test]
 fn historico_vai_ate_a_versao_atual() {
-    let h = history("0.5.0");
-    assert_eq!(versions(&h), ["0.5.0"]);
+    let h = history("0.6.0");
+    assert_eq!(versions(&h), ["0.6.0"]);
+    // Notas de versões futuras não vazam para quem ainda está numa versão anterior.
+    assert!(history("0.5.0").is_empty());
     assert!(history("lixo").is_empty());
 }
