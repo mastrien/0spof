@@ -202,3 +202,41 @@ fn test_patch_notes_existing_user_opens_until_marked_seen() {
     handle_mark_patch_notes_seen(&state.db).unwrap();
     assert!(!handle_get_patch_notes_state(&state).unwrap().should_open);
 }
+
+#[test]
+fn test_startup_fresh_install_records_before_loading_session() {
+    let state = AppState::new(Database::open_in_memory().unwrap());
+    let mut order = Vec::new();
+    startup_record_patch_notes(&state, |s| {
+        // Neste ponto a versão já precisa estar gravada.
+        order.push(spof_core::patch_notes::LAST_SEEN_KEY);
+        assert_eq!(
+            s.db.meta_get(spof_core::patch_notes::LAST_SEEN_KEY)
+                .unwrap()
+                .as_deref(),
+            Some(env!("CARGO_PKG_VERSION"))
+        );
+        handle_save_session(s, "https://moodle.exemplo.br".into(), "c".into()).unwrap();
+    });
+    assert_eq!(order.len(), 1);
+    // Sessão do .env já em memória, mas a instalação era nova: o painel não abre.
+    let s = handle_get_patch_notes_state(&state).unwrap();
+    assert!(!s.should_open && !s.has_unseen);
+}
+
+#[test]
+fn test_startup_existing_user_with_data_still_opens() {
+    let db = Database::open_in_memory().unwrap();
+    db.upsert_course(&spof_core::models::Course {
+        id: 1,
+        fullname: "Cálculo".into(),
+        shortname: "CALC".into(),
+        summary: None,
+        last_synced_at: None,
+        is_muted: false,
+    })
+    .unwrap();
+    let state = AppState::new(db);
+    startup_record_patch_notes(&state, |_| {});
+    assert!(handle_get_patch_notes_state(&state).unwrap().should_open);
+}

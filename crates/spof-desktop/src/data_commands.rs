@@ -68,6 +68,19 @@ pub fn handle_get_patch_notes_state(
     spof_core::patch_notes::state(&state.db, env!("CARGO_PKG_VERSION"), has_session)
 }
 
+/// Inicialização de `run()`: instalação nova grava a versão atual ANTES de qualquer sessão
+/// ou dado existir (inclusive a sessão que `load_session` coloca em memória a partir do
+/// `.env`), para o painel não abrir numa instalação nova. Só depois `load_session` roda.
+pub fn startup_record_patch_notes(
+    state: &crate::commands::AppState,
+    load_session: impl FnOnce(&crate::commands::AppState),
+) {
+    if let Err(e) = handle_get_patch_notes_state(state) {
+        eprintln!("0spof: novidades da versão indisponíveis: {e}");
+    }
+    load_session(state);
+}
+
 pub fn handle_mark_patch_notes_seen(database: &Database) -> Result<(), String> {
     spof_core::patch_notes::mark_seen(database, env!("CARGO_PKG_VERSION"))
 }
