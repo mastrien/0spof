@@ -42,6 +42,18 @@ pub fn handle_get_open_capabilities() -> OpenCapabilitiesDto {
     }
 }
 
+/// Espelho (em Rust) da decisão do front (`ui/offline-caps.js`): `"view"`,
+/// `"open"` ou `"unsupported"`. Usada pelo teste de paridade com as fixtures.
+pub fn classify_local_file(file_name: &str) -> &'static str {
+    if safe_extension_in(file_name, VIEWABLE_EXTENSIONS).is_some() {
+        "view"
+    } else if safe_extension_in(file_name, ALLOWED_EXTENSIONS).is_some() {
+        "open"
+    } else {
+        "unsupported"
+    }
+}
+
 pub fn handle_read_offline_page(path: &str) -> Result<OfflinePageDto, String> {
     let cwd = std::env::current_dir().unwrap_or_default();
     read_offline_page_in(

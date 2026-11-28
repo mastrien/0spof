@@ -35,9 +35,36 @@ function formatDate(dateStr) {
 
 // HTML vindo do Moodle (resumos/descrições): sempre passa pelo sanitizador
 // (ui/sanitize.js, allowlist). Sem o módulo, falha fechado: texto escapado.
-function moodleHtml(html) {
+function moodleHtml(html, opts) {
   const san = window.SpofSanitize;
-  return san ? san.sanitizeMoodleHtml(html) : escapeHtml(html);
+  return san ? san.sanitizeMoodleHtml(html, opts) : escapeHtml(html);
+}
+
+// Listas de extensões vêm do backend (get_open_capabilities): fonte única.
+// Sem resposta (backend antigo), classifyLocalFile devolve "open" como antes.
+let openCaps = null;
+async function ensureOpenCaps() {
+  if (openCaps) return openCaps;
+  try {
+    openCaps = await invoke("get_open_capabilities");
+  } catch (_) {
+    openCaps = null;
+  }
+  return openCaps;
+}
+
+const UNSUPPORTED_FILE_TEXT = "Este tipo de arquivo não pode ser aberto pelo app";
+
+function localFileButtonHtml(path) {
+  const kind = window.SpofOfflineCaps ? window.SpofOfflineCaps.classifyLocalFile(path, openCaps) : "open";
+  const icon = `<svg viewBox="0 0 24 24" width="13" height="13" stroke="currentColor" fill="none" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>`;
+  if (kind === "view") {
+    return `<button class="btn btn-secondary btn-view-offline" type="button" data-target="${escapeHtml(path)}">${icon}Ver offline</button>`;
+  }
+  if (kind === "unsupported") {
+    return `<button class="btn btn-secondary is-unavailable" type="button" aria-disabled="true" title="${UNSUPPORTED_FILE_TEXT}" aria-label="Cópia offline indisponível. ${UNSUPPORTED_FILE_TEXT}">${icon}Cópia offline indisponível</button>`;
+  }
+  return `<button class="btn btn-secondary btn-open-local" data-target="${escapeHtml(path)}">${icon}Abrir cópia offline</button>`;
 }
 
 function escapeHtml(str) {
@@ -1097,6 +1124,7 @@ function activityKind(act, hasLocalFile, isVideo) {
 }
 
 async function openCourseDetail(courseId) {
+  await ensureOpenCaps();
   const course = cachedCourses.find((c) => c.id === courseId);
   document.getElementById("courses-master-view").style.display = "none";
   document.getElementById("course-detail-view").style.display = "block";
@@ -1237,12 +1265,7 @@ async function openCourseDetail(courseId) {
                     }
 
                     if (hasLocalFile) {
-                      actionsHtml += `
-                        <button class="btn btn-secondary btn-open-local" data-target="${escapeHtml(act.local_file_path)}">
-                          <svg viewBox="0 0 24 24" width="13" height="13" stroke="currentColor" fill="none" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
-                          Abrir cópia offline
-                        </button>
-                      `;
+                      actionsHtml += localFileButtonHtml(act.local_file_path);
                     } else if (isVideo) {
                       actionsHtml += `
                         <button class="btn btn-secondary btn-download-media" data-act-id="${act.id}" data-video="true">
@@ -1348,6 +1371,10 @@ async function openCourseDetail(courseId) {
           alert("Erro ao abrir: " + err);
         }
       });
+    });
+
+    sectionsContainer.querySelectorAll(".btn-view-offline").forEach((btn) => {
+      btn.addEventListener("click", () => openOfflineViewer(btn.getAttribute("data-target"), btn));
     });
 
     sectionsContainer.querySelectorAll(".btn-download-media").forEach((btn) => {
@@ -2719,6 +2746,121 @@ async function initPatchNotes() {
   }
 }
 
+// ---------------------------------------------------------------------------
+// Visualizador offline de páginas/livros HTML e SVG baixados. O backend só lê
+// do cache (read_offline_page). HTML passa por moodleHtml() (SpofSanitize);
+// SVG é mostrado só em <img> (data URI): nunca é injetado como HTML.
+// ---------------------------------------------------------------------------
+const offlineViewerModal = document.getElementById("offline-viewer-modal");
+const offlineViewerBody = document.getElementById("offline-viewer-body");
+const offlineViewerTitle = document.getElementById("offline-viewer-title");
+let offlineViewerReturnFocus = null;
+let offlineViewerToken = 0;
+
+function renderOfflinePage(page, fallbackTitle) {
+  offlineViewerTitle.textContent = page.title || fallbackTitle;
+  offlineViewerBody.classList.remove("is-error");
+  if (page.kind === "svg" && /^data:image\/svg\+xml;base64,[A-Za-z0-9+\/]*=*$/.test(page.content)) {
+    const img = document.createElement("img");
+    img.className = "offline-viewer-svg";
+    img.alt = fallbackTitle;
+    img.src = page.content;
+    offlineViewerBody.replaceChildren(img);
+  } else if (page.kind === "html") {
+    offlineViewerBody.innerHTML = moodleHtml(page.content, { keepAltOfDroppedImages: true });
+  } else {
+    showOfflineViewerError("Formato não suportado pelo visualizador.");
+  }
+}
+
+function showOfflineViewerError(message) {
+  offlineViewerBody.classList.add("is-error");
+  const p = document.createElement("p");
+  p.setAttribute("role", "alert");
+  p.textContent = message;
+  offlineViewerBody.replaceChildren(p);
+}
+
+async function openOfflineViewer(path, opener) {
+  if (!offlineViewerModal || !offlineViewerModal.classList.contains("hidden")) return;
+  const caps = window.SpofOfflineCaps;
+  const name = caps ? caps.fileName(path) : "Cópia offline";
+  offlineViewerReturnFocus = opener || null;
+  const token = ++offlineViewerToken;
+  offlineViewerTitle.textContent = name;
+  offlineViewerBody.classList.remove("is-error");
+  offlineViewerBody.textContent = "Carregando...";
+  offlineViewerModal.classList.remove("hidden");
+  document.getElementById("btn-close-offline-viewer").focus();
+  try {
+    const page = await invoke("read_offline_page", { path });
+    if (token !== offlineViewerToken) return; // fechado ou reaberto durante a leitura
+    renderOfflinePage(page, name);
+  } catch (err) {
+    if (token !== offlineViewerToken) return;
+    showOfflineViewerError("Não foi possível abrir esta cópia: " + err);
+  }
+}
+
+function closeOfflineViewer() {
+  if (!offlineViewerModal || offlineViewerModal.classList.contains("hidden")) return;
+  offlineViewerToken++;
+  offlineViewerModal.classList.add("hidden");
+  offlineViewerBody.replaceChildren();
+  const target = offlineViewerReturnFocus;
+  offlineViewerReturnFocus = null;
+  if (target && target.isConnected && typeof target.focus === "function") target.focus();
+}
+
+function initOfflineViewer() {
+  if (!offlineViewerModal) return;
+  offlineViewerModal.addEventListener("mousedown", (e) => {
+    if (e.target === offlineViewerModal) closeOfflineViewer();
+  });
+  document.getElementById("btn-close-offline-viewer").addEventListener("click", closeOfflineViewer);
+  // Links externos: só http(s) (garantido pelo sanitizador), pelo open_target.
+  offlineViewerBody.addEventListener("click", async (e) => {
+    const link = e.target.closest("a");
+    if (!link) return;
+    e.preventDefault();
+    e.stopPropagation(); // o delegado de .main-content também abriria o link
+    const href = link.getAttribute("href") || "";
+    if (!/^https?:\/\//i.test(href)) return;
+    try {
+      await invoke("open_target", { target: link.href });
+    } catch (err) {
+      console.error("Erro ao abrir link externo:", err);
+    }
+  });
+  document.addEventListener("keydown", (e) => {
+    if (offlineViewerModal.classList.contains("hidden")) return;
+    if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      closeOfflineViewer();
+    } else if (e.key === "Tab") {
+      // Conteúdo rolável + links: o foco circula entre o fechar, os links e o corpo.
+      const focusable = [
+        ...offlineViewerModal.querySelectorAll("button, a[href], [tabindex]:not([tabindex='-1'])"),
+      ].filter((el) => !el.disabled);
+      if (!focusable.length) return;
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (!offlineViewerModal.contains(document.activeElement)) {
+        e.preventDefault();
+        first.focus();
+      } else if (e.shiftKey && document.activeElement === first) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && document.activeElement === last) {
+        e.preventDefault();
+        first.focus();
+      }
+    }
+  });
+}
+
 loadAppVersion();
 checkForUpdates({ silent: true });
 initPatchNotes();
+initOfflineViewer();

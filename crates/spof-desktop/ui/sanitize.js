@@ -212,7 +212,13 @@
         n._safeHref = href;
       } else if (tag === "img") {
         var src = n.hasAttribute("src") ? safeImgSrc(n.getAttribute("src")) : null;
-        if (!src) continue;
+        if (!src) {
+          // Opt-in (visualizador offline): imagem relativa/inválida vira o texto
+          // alternativo, em itálico, para não deixar um buraco no layout.
+          var alt = keepAltOfDroppedImages ? (n.getAttribute("alt") || "").trim() : "";
+          if (alt) out += "<em>[" + escText(alt.slice(0, 200)) + "]</em>";
+          continue;
+        }
         n._safeSrc = src;
       }
       var open = "<" + tag + attrsFor(tag, n) + ">";
@@ -220,6 +226,8 @@
     }
     return out;
   }
+
+  var keepAltOfDroppedImages = false;
 
   function getParserCtor(opts) {
     if (opts && opts.DOMParser) return opts.DOMParser;
@@ -238,7 +246,12 @@
     if (!Ctor) return escText(src);
     var doc = new Ctor().parseFromString("<!doctype html><body>" + src, "text/html");
     if (!doc || !doc.body) return escText(src);
-    return walk(doc.body, 0);
+    keepAltOfDroppedImages = !!(opts && opts.keepAltOfDroppedImages);
+    try {
+      return walk(doc.body, 0);
+    } finally {
+      keepAltOfDroppedImages = false;
+    }
   }
 
   var api = {

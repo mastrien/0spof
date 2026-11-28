@@ -189,3 +189,21 @@ fn test_capabilities_expose_single_source() {
         assert!(!c.view_extensions.contains(&e.to_string()));
     }
 }
+
+/// Fixtures compartilhadas com o teste JS (`ui-tests/offline.test.js`): a lista de
+/// extensões do backend e a decisão por nome têm de bater com o que o front testa.
+#[test]
+fn test_parity_with_frontend_fixtures() {
+    let fx: serde_json::Value =
+        serde_json::from_str(include_str!("../ui-tests/offline-fixtures.json")).unwrap();
+    let caps = serde_json::to_value(handle_get_open_capabilities()).unwrap();
+    assert_eq!(
+        fx["caps"], caps,
+        "offline-fixtures.json divergiu de get_open_capabilities"
+    );
+    for case in fx["cases"].as_array().unwrap() {
+        let (path, want) = (case[0].as_str().unwrap(), case[1].as_str().unwrap());
+        let name = path.rsplit(['/', '\\']).next().unwrap();
+        assert_eq!(classify_local_file(name), want, "{path:?}");
+    }
+}
