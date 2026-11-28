@@ -156,29 +156,118 @@ fn current_session(state: &AppState) -> Option<MoodleSession> {
     state.session.lock().unwrap().clone()
 }
 
-pub fn handle_open_target(target: &str) -> Result<(), String> {
+/// Destino já validado por [`validate_open_target`].
+#[derive(Debug, PartialEq, Eq)]
+pub enum OpenTarget {
+    /// URL http(s) absoluta.
+    Url(String),
+    /// Arquivo local existente, canônico, dentro do cache do app.
+    File(std::path::PathBuf),
+}
+
+/// Extensões que o sistema executaria ao "abrir": nunca partem do app.
+const BLOCKED_EXTENSIONS: &[&str] = &[
+    "exe", "com", "bat", "cmd", "msi", "msp", "scr", "pif", "lnk", "url", "ps1", "psm1", "vbs",
+    "vbe", "js", "jse", "wsf", "wsh", "hta", "cpl", "reg", "dll", "jar", "sh", "bash", "command",
+    "app", "desktop", "appimage", "run", "deb", "rpm", "dmg", "pkg",
+];
+
+fn is_http_url(target: &str) -> bool {
+    let lower = target.to_ascii_lowercase();
+    let rest = match lower
+        .strip_prefix("https://")
+        .or_else(|| lower.strip_prefix("http://"))
+    {
+        Some(r) => r,
+        None => return false,
+    };
+    // Host não vazio e nenhum caractere de controle/espaço/aspa/metacaractere.
+    let host_ok = rest
+        .chars()
+        .next()
+        .is_some_and(|c| !matches!(c, '/' | '?' | '#' | ':' | '@'));
+    host_ok
+        && target.len() <= 4096
+        && !target
+            .chars()
+            .any(|c| c.is_control() || c.is_whitespace() || "\"<>^|`\\".contains(c))
+}
+
+/// Aceita só URL http(s) ou arquivo local dentro de `cache_dir` (canônico, existente,
+/// regular e fora das extensões executáveis). Qualquer outra coisa (file://,
+/// javascript:, data:, caminhos fora do cache, `..`, etc.) é recusada.
+pub fn validate_open_target(
+    target: &str,
+    cache_dir: &std::path::Path,
+) -> Result<OpenTarget, String> {
     let trimmed = target.trim();
     if trimmed.is_empty() {
         return Err("Caminho ou URL vazio".to_string());
     }
+    if is_http_url(trimmed) {
+        return Ok(OpenTarget::Url(trimmed.to_string()));
+    }
+    // Esquema desconhecido (javascript:, data:, file:, ftp:, ...) não é caminho local.
+    let has_scheme = trimmed.split_once(':').is_some_and(|(s, _)| {
+        s.len() > 1
+            && s.chars()
+                .all(|c| c.is_ascii_alphanumeric() || "+-.".contains(c))
+    });
+    if has_scheme {
+        return Err("Só links http(s) e arquivos do cache do 0spof podem ser abertos".to_string());
+    }
+    let path = std::path::PathBuf::from(trimmed);
+    if !path.is_absolute() {
+        return Err("Caminho local precisa ser absoluto".to_string());
+    }
+    let canonical = path
+        .canonicalize()
+        .map_err(|_| "Arquivo não encontrado".to_string())?;
+    let root = cache_dir
+        .canonicalize()
+        .map_err(|_| "Pasta de cache indisponível".to_string())?;
+    if !canonical.starts_with(&root) {
+        return Err("Arquivo fora da pasta de cache do 0spof".to_string());
+    }
+    if !canonical.is_file() {
+        return Err("O destino não é um arquivo".to_string());
+    }
+    let ext = canonical
+        .extension()
+        .map(|e| e.to_string_lossy().to_ascii_lowercase())
+        .unwrap_or_default();
+    if BLOCKED_EXTENSIONS.contains(&ext.as_str()) {
+        return Err("Tipo de arquivo não permitido para abertura".to_string());
+    }
+    Ok(OpenTarget::File(canonical))
+}
+
+pub fn handle_open_target(target: &str) -> Result<(), String> {
+    let validated = validate_open_target(target, &spof_core::crawler::default_cache_dir())?;
+    let arg = match &validated {
+        OpenTarget::Url(u) => std::ffi::OsString::from(u),
+        OpenTarget::File(p) => p.as_os_str().to_owned(),
+    };
     #[cfg(target_os = "windows")]
     {
-        std::process::Command::new("cmd")
-            .args(["/C", "start", "", trimmed])
+        // Sem cmd/start: nada é interpretado por shell (& | ^ em URLs de Moodle).
+        std::process::Command::new("rundll32.exe")
+            .arg("url.dll,FileProtocolHandler")
+            .arg(&arg)
             .spawn()
             .map_err(|e| format!("Erro ao abrir destino: {}", e))?;
     }
     #[cfg(target_os = "macos")]
     {
         std::process::Command::new("open")
-            .arg(trimmed)
+            .arg(&arg)
             .spawn()
             .map_err(|e| format!("Erro ao abrir destino: {}", e))?;
     }
     #[cfg(target_os = "linux")]
     {
         std::process::Command::new("xdg-open")
-            .arg(trimmed)
+            .arg(&arg)
             .spawn()
             .map_err(|e| format!("Erro ao abrir destino: {}", e))?;
     }
