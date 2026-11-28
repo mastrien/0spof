@@ -93,6 +93,11 @@ cargo run -p spof-desktop        # app desktop (Tauri; no Linux exige WebKitGTK)
 cd mobile && flutter pub get && flutter analyze && flutter test   # app Android (Flutter 3.44)
 ```
 
+**Notas de versão (Novidades).** O app desktop abre um painel de novidades quando a versão muda.
+O texto vem de `crates/spof-core/src/patch_notes.json`, embutido no binário. Ao lançar uma versão,
+**adicione a entrada dela em `patch_notes.json` antes de rodar `scripts/version.py`**: um teste do
+`spof-core` falha se a versão do workspace não tiver notas, e o `version.py` avisa quando faltar.
+
 O app desktop traz busca local, resumo de novidades da última sincronização, uso de disco e
 exportação/importação de disciplinas (`.json` ou `.zip`).
 

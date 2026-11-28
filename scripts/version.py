@@ -1,7 +1,8 @@
 """Versão única do 0spof em todos os pacotes.
 
     python scripts/version.py                # mostra a versão de cada arquivo
-    python scripts/version.py 0.2.0          # grava 0.2.0 em todos
+    python scripts/version.py 0.2.0          # grava 0.2.0 em todos (avisa se faltar a entrada
+                                             # em crates/spof-core/src/patch_notes.json)
     python scripts/version.py --check v0.2.0 # CI: falha se algum arquivo não tiver essa versão
 """
 
@@ -14,6 +15,7 @@ ROOT = Path(__file__).resolve().parent.parent
 CARGO = ROOT / "Cargo.toml"
 TAURI = ROOT / "crates/spof-desktop/tauri.conf.json"
 PUBSPEC = ROOT / "mobile/pubspec.yaml"
+PATCH_NOTES = ROOT / "crates/spof-core/src/patch_notes.json"
 
 SEMVER = re.compile(r"^\d+\.\d+\.\d+$")
 
@@ -42,6 +44,24 @@ def write_json_version(path: Path, version: str) -> None:
     data = json.loads(path.read_text(encoding="utf-8"))
     data["version"] = version
     path.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+
+
+def has_patch_notes(version: str) -> bool:
+    try:
+        entries = json.loads(PATCH_NOTES.read_text(encoding="utf-8"))
+        return any(e.get("version") == version for e in entries)
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
+def warn_missing_patch_notes(version: str) -> None:
+    """Aviso (não bloqueia): o teste de release do spof-core falha sem a entrada."""
+    if not has_patch_notes(version):
+        print(
+            f"AVISO: falta a entrada {version} em {PATCH_NOTES.relative_to(ROOT)}; "
+            "escreva as notas antes de lançar (o teste patch_notes do spof-core vai falhar).",
+            file=sys.stderr,
+        )
 
 
 def write_all(version: str) -> None:
@@ -78,6 +98,7 @@ def main(args: list[str]) -> int:
         wrong = {k: v for k, v in read_all().items() if v != expected}
         for name, version in wrong.items():
             print(f"{name}: {version} (esperado {expected})", file=sys.stderr)
+        warn_missing_patch_notes(expected)
         return 1 if wrong else 0
 
     version = args[0].removeprefix("v")
@@ -85,6 +106,7 @@ def main(args: list[str]) -> int:
         print(f"Versão inválida: {version} (use MAJOR.MINOR.PATCH)", file=sys.stderr)
         return 1
 
+    warn_missing_patch_notes(version)
     write_all(version)
     for name, value in read_all().items():
         print(f"{name:16} {value}")
