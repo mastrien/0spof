@@ -183,3 +183,22 @@ fn test_handle_selective_course_export_preview_and_import() {
     let restored = state2.db.get_activity(501).unwrap().unwrap();
     assert!(restored.local_file_path.is_some());
 }
+
+#[test]
+fn test_patch_notes_state_fresh_install_does_not_open() {
+    let state = AppState::new(Database::open_in_memory().unwrap());
+    let s = handle_get_patch_notes_state(&state).unwrap();
+    assert!(!s.should_open && !s.has_unseen);
+    assert_eq!(s.current_version, env!("CARGO_PKG_VERSION"));
+    assert_eq!(s.featured.len(), 1);
+    assert_eq!(s.featured[0].version, env!("CARGO_PKG_VERSION"));
+}
+
+#[test]
+fn test_patch_notes_existing_user_opens_until_marked_seen() {
+    let state = AppState::new(Database::open_in_memory().unwrap());
+    handle_save_session(&state, "https://moodle.exemplo.br".into(), "c".into()).unwrap();
+    assert!(handle_get_patch_notes_state(&state).unwrap().should_open);
+    handle_mark_patch_notes_seen(&state.db).unwrap();
+    assert!(!handle_get_patch_notes_state(&state).unwrap().should_open);
+}

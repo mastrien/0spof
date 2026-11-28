@@ -269,3 +269,23 @@ pub fn rotate_sync_token(
 ) -> Result<crate::sync_commands::SyncInfoDto, String> {
     crate::sync_commands::handle_rotate_sync_token(&state)
 }
+
+#[tauri::command]
+pub fn get_patch_notes_state(
+    state: tauri::State<'_, Arc<AppState>>,
+) -> Result<spof_core::patch_notes::PatchNotesStateDto, String> {
+    crate::data_commands::handle_get_patch_notes_state(&state)
+}
+
+#[tauri::command]
+pub fn mark_patch_notes_seen(state: tauri::State<'_, Arc<AppState>>) {
+    // Falhar ao gravar não pode quebrar o app: o painel fecha de qualquer jeito.
+    if let Err(e) = crate::data_commands::handle_mark_patch_notes_seen(&state.db) {
+        eprintln!("0spof: não foi possível marcar as novidades como vistas: {e}");
+    }
+}
+
+#[tauri::command]
+pub fn get_patch_notes_history() -> Vec<spof_core::patch_notes::PatchNote> {
+    spof_core::patch_notes::history(env!("CARGO_PKG_VERSION"))
+}
