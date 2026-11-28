@@ -90,7 +90,7 @@ pub fn read_offline_page_in(
     let too_big = || {
         format!(
             "Arquivo grande demais para o visualizador ({} MB no máximo)",
-            max_bytes / (1024 * 1024).max(1)
+            max_bytes / (1024 * 1024)
         )
     };
     let file = std::fs::File::open(&canonical).map_err(|_| "Arquivo não encontrado".to_string())?;
