@@ -275,13 +275,87 @@ fn test_open_target_rejects_dangerous_schemes_and_urls() {
         "https://",
         "https:///x",
         "https://a.test/ b",
-        "https://a.test/\"&calc",
         "https://a.test/\nx",
+        "https://a.test/a\tb",
+        "https://\"a.test/",
+        "https://a<b.test/",
+        "https://a`b.test/",
+        "https://a.test\u{0}/",
         "calc.exe",
         "../etc/passwd",
         "",
     ] {
         assert!(validate_open_target(bad, dir.path()).is_err(), "{bad}");
+    }
+}
+
+#[test]
+fn test_open_target_url_metachars_are_normalized_not_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let url = |t: &str| match validate_open_target(t, dir.path()) {
+        Ok(OpenTarget::Url(u)) => u,
+        other => panic!("{t}: {other:?}"),
+    };
+    // Aspas/<>/crase são percent-codificadas pelo parser; nada crú vai ao processo.
+    let u = url("https://a.test/p?q=\"x\"<y>&z=1#f\"g");
+    assert!(!u.contains(['"', '<', '>']), "{u}");
+    assert!(
+        u.contains("%22") && u.contains("%3C") && u.contains("%3E"),
+        "{u}"
+    );
+    assert!(u.contains("&z=1"));
+    // `|`, `^` e crase em URLs legítimas passam (não há shell).
+    for t in [
+        "https://moodle.test/mod/x.php?a=b|c",
+        "https://moodle.test/mod/x.php?a=b^c",
+        "https://moodle.test/a/b?x=`y`",
+    ] {
+        assert!(url(t).starts_with("https://moodle.test/"), "{t}");
+    }
+    // `\` em http é separador de caminho; não muda o host.
+    assert_eq!(url("https://a.test\\b"), "https://a.test/b");
+    assert_eq!(
+        url("https://a.test\\@evil.test/"),
+        "https://a.test/@evil.test/"
+    );
+    // Host continua obrigatório e válido.
+    for bad in [
+        "https://?x",
+        "https://#x",
+        "https://:80/",
+        "https://a b/",
+        "https://%/",
+    ] {
+        assert!(validate_open_target(bad, dir.path()).is_err(), "{bad}");
+    }
+    // O link do banner de atualização segue aceito.
+    assert!(
+        url("https://github.com/mastrien/0spof/releases/download/v1/0spof_1_x64-setup.exe")
+            .starts_with("https://github.com/")
+    );
+}
+
+#[test]
+fn test_strip_windows_verbatim_prefix() {
+    for (input, want) in [
+        (
+            r"\\?\C:\Users\a\cache\aula.pdf",
+            r"C:\Users\a\cache\aula.pdf",
+        ),
+        (r"\\?\d:\x", r"d:\x"),
+        (r"\\?\UNC\srv\share\a.pdf", r"\\srv\share\a.pdf"),
+        // já normais / formas que não devem ser tocadas
+        (r"C:\Users\a.pdf", r"C:\Users\a.pdf"),
+        (r"\\srv\share\a.pdf", r"\\srv\share\a.pdf"),
+        ("/home/u/a.pdf", "/home/u/a.pdf"),
+        (r"\\?\Volume{1234}\a.pdf", r"\\?\Volume{1234}\a.pdf"),
+        (r"\\?\C:", r"\\?\C:"),
+        (r"\\?\UNC\", r"\\?\UNC\"),
+        (r"\\.\C:\x", r"\\.\C:\x"),
+        (r"\\?\1:\x", r"\\?\1:\x"),
+        ("", ""),
+    ] {
+        assert_eq!(strip_windows_verbatim_prefix(input), want, "{input}");
     }
 }
 
@@ -318,6 +392,154 @@ fn test_open_target_local_files_only_inside_cache() {
         outside_file.file_name().unwrap().to_string_lossy()
     );
     assert!(validate_open_target(&traversal, cache.path()).is_err());
+}
+
+#[test]
+fn test_open_extension_allowlist() {
+    for ok in [
+        "a.pdf",
+        "A.PDF",
+        "x.png",
+        "x.JPG",
+        "x.jpeg",
+        "x.gif",
+        "x.webp",
+        "x.bmp",
+        "n.txt",
+        "n.csv",
+        "n.md",
+        "o.doc",
+        "o.docx",
+        "o.xls",
+        "o.xlsx",
+        "o.ppt",
+        "o.pptx",
+        "o.odt",
+        "o.ods",
+        "o.odp",
+        "z.zip",
+        "a.mp3",
+        "a.mp4",
+        "a.m4a",
+        "a.wav",
+        "a.webm",
+        "a.ogg",
+        "a.exe.pdf",
+        "a b.pdf",
+    ] {
+        assert!(is_safe_open_extension(ok), "{ok}");
+    }
+    for bad in [
+        "a.exe",
+        "a.scf",
+        "a.chm",
+        "a.jnlp",
+        "a.application",
+        "a.gadget",
+        "a.msc",
+        "a.wsc",
+        "a.ps1xml",
+        "a.py",
+        "a.pl",
+        "a.webloc",
+        "a.terminal",
+        "a.html",
+        "a.htm",
+        "a.xhtml",
+        "a.svg",
+        "a.mht",
+        "a.docm",
+        "a.xlsm",
+        "a.pptm",
+        "a.bat",
+        "a.lnk",
+        "a.url",
+        "a.sh",
+        "a.jar",
+        "a.hta",
+        "a.EXE",
+        "a.Html",
+        // ausente / só ponto
+        "a",
+        "README",
+        ".pdf",
+        ".",
+        "",
+        // espaço/ponto final (Windows os descarta)
+        "a.exe ",
+        "a.exe.",
+        "a.pdf.",
+        "a.pdf ",
+        "a.exe. .",
+        // ADS e extensão dupla
+        "a.pdf:stream",
+        "a.exe:x.pdf",
+        "a.pdf:$DATA",
+        "a.pdf.exe",
+        "a.pdf.html",
+        "a.pdf\0.exe",
+        "a.pdf\n.exe",
+    ] {
+        assert!(!is_safe_open_extension(bad), "{bad:?}");
+    }
+}
+
+#[test]
+fn test_open_target_file_extension_allowlist_end_to_end() {
+    let cache = tempfile::tempdir().unwrap();
+    for (name, ok) in [
+        ("a.pdf", true),
+        ("a.PNG", true),
+        ("a.html", false),
+        ("a.svg", false),
+        ("a.scf", false),
+        ("a.docm", false),
+        ("semext", false),
+        ("a.pdf.exe", false),
+    ] {
+        let f = cache.path().join(name);
+        std::fs::write(&f, b"x").unwrap();
+        let r = validate_open_target(f.to_str().unwrap(), cache.path());
+        assert_eq!(r.is_ok(), ok, "{name}: {r:?}");
+    }
+    // symlink com nome seguro apontando para extensão insegura
+    #[cfg(unix)]
+    {
+        let target = cache.path().join("real.html");
+        std::os::unix::fs::symlink(&target, cache.path().join("link.pdf")).unwrap();
+        let r = validate_open_target(
+            cache.path().join("link.pdf").to_str().unwrap(),
+            cache.path(),
+        );
+        assert!(r.is_err(), "{r:?}");
+    }
+}
+
+#[test]
+fn test_open_target_relative_path_resolved_against_cwd() {
+    let work = tempfile::tempdir().unwrap();
+    let cache = work.path().join("0spof_cache");
+    std::fs::create_dir_all(cache.join("sub")).unwrap();
+    std::fs::write(cache.join("sub/aula.pdf"), b"x").unwrap();
+    std::fs::write(work.path().join("fora.pdf"), b"x").unwrap();
+    let cwd = work.path();
+
+    // relativo ao cwd e dentro do cache: aceito
+    assert!(matches!(
+        validate_open_target_in("0spof_cache/sub/aula.pdf", &cache, cwd),
+        Ok(OpenTarget::File(_))
+    ));
+    // relativo fora do cache ou com .. continua recusado
+    assert!(validate_open_target_in("fora.pdf", &cache, cwd).is_err());
+    assert!(validate_open_target_in("0spof_cache/../fora.pdf", &cache, cwd).is_err());
+    assert!(validate_open_target_in("0spof_cache/sub/nada.pdf", &cache, cwd).is_err());
+    // com cwd errado não acha
+    assert!(validate_open_target_in(
+        "0spof_cache/sub/aula.pdf",
+        &cache,
+        std::path::Path::new("/")
+    )
+    .is_err());
 }
 
 #[test]
