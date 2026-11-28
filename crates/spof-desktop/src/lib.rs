@@ -4,6 +4,7 @@ pub use spof_core::api::dto;
 pub mod data_commands;
 
 pub mod ipc;
+pub mod offline_view;
 pub mod sync_commands;
 
 pub use commands::AppState;
@@ -84,6 +85,8 @@ pub fn run() {
             ipc::sync_moodle,
             ipc::download_activity_media,
             ipc::open_target,
+            ipc::read_offline_page,
+            ipc::get_open_capabilities,
             ipc::open_moodle_login_window,
             ipc::logout,
             ipc::wipe_all_data,

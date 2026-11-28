@@ -1,0 +1,37 @@
+{
+  "caps": {
+    "open_extensions": [
+      "pdf", "txt", "md", "csv", "rtf", "odt", "ods", "odp", "doc", "docx", "xls", "xlsx", "ppt",
+      "pptx", "png", "jpg", "jpeg", "gif", "webp", "bmp", "tif", "tiff", "avif", "mp3", "m4a",
+      "wav", "ogg", "oga", "flac", "aac", "mp4", "m4v", "webm", "mov", "ogv", "mkv", "zip"
+    ],
+    "view_extensions": ["html", "htm", "svg"],
+    "max_view_bytes": 5242880
+  },
+  "cases": [
+    ["aula.html", "view"],
+    ["Livro.HTM", "view"],
+    ["figura.svg", "view"],
+    ["/cache/a/b/pagina.html", "view"],
+    ["C:\\Users\\x\\cache\\pagina.html", "view"],
+    ["a.pdf", "open"],
+    ["a.PNG", "open"],
+    ["video.mkv", "open"],
+    ["notas.txt", "open"],
+    ["a.pdf.exe", "unsupported"],
+    ["a.exe", "unsupported"],
+    ["recurso.img", "unsupported"],
+    ["recurso.bin", "unsupported"],
+    ["semext", "unsupported"],
+    [".html", "unsupported"],
+    ["a.html.", "unsupported"],
+    ["a.html ", "unsupported"],
+    ["a.pdf:stream", "unsupported"],
+    ["a.js", "unsupported"],
+    ["a.docm", "unsupported"],
+    ["a.m\u212Av", "unsupported"],
+    ["a.\u0130mg", "unsupported"],
+    ["a.pDf", "open"],
+    ["", "unsupported"]
+  ]
+}

@@ -51,7 +51,7 @@ const { XSS, LEGIT } = require("./sanitize-cases.js");
   const evalBlocked = await page.evaluate(() => new Promise((r) => { const s = document.createElement("script"); s.textContent = "window.__inl=1"; document.head.appendChild(s); setTimeout(() => r(!window.__inl), 100); }));
   const onAttr = await page.evaluate(() => [...document.querySelectorAll("*")].filter((e) => [...e.attributes].some((a) => /^on/i.test(a.name))).map((e) => e.outerHTML.slice(0, 150)));
   console.log("ON*:", JSON.stringify(onAttr));
-  const rendered = await page.evaluate(() => document.querySelectorAll(".section-summary").length);
+  const rendered = await page.evaluate(() => document.querySelectorAll("#course-sections-list .section-summary").length);
   await page.close();
   return { hostile, violacoes: viol, errosPagina: errors, evalBloqueado: evalBlocked, secoesRenderizadas: rendered };
   }

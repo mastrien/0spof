@@ -420,6 +420,21 @@
           </div>
         </div>
       </div>
+      <div id="offline-viewer-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="offline-viewer-title">
+        <div class="modal-content offline-viewer-content">
+          <div class="modal-header">
+            <div>
+              <p class="eyebrow">Cópia offline</p>
+              <h2 id="offline-viewer-title">Cópia offline</h2>
+            </div>
+            <button id="btn-close-offline-viewer" class="btn-close" type="button" aria-label="Fechar visualizador">
+              <svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" fill="none" stroke-width="2" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+            </button>
+          </div>
+          <p class="offline-viewer-note">Conteúdo sanitizado: scripts e formulários foram removidos.</p>
+          <div id="offline-viewer-body" class="offline-viewer-body section-summary" tabindex="0" aria-label="Conteúdo da cópia offline"></div>
+        </div>
+      </div>
       <div id="proof-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="proof-title">
         <div class="modal-content">
           <div class="modal-header">
@@ -489,6 +504,7 @@
     </main>
   </div>
   <script src="sanitize.js"></script>
+  <script src="offline-caps.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

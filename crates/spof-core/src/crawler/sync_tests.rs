@@ -105,7 +105,27 @@ async fn test_download_activity_requires_session_and_existing_activity() {
 
 #[test]
 fn test_default_cache_dir_is_always_absolute() {
-    // Mesmo com SPOF_CACHE_DIR relativo ou fallback `0spof_cache`, o resultado
-    // é absoluto (resolvido contra o cwd), então local_file_path também é.
+    use std::ffi::OsString;
+    let cwd = || Some(PathBuf::from("/work/dir"));
+    // SPOF_CACHE_DIR relativo é resolvido contra o cwd.
+    let env = |k: &str| (k == "SPOF_CACHE_DIR").then(|| OsString::from("rel"));
+    assert_eq!(
+        cache_dir_from_env(env, cwd()),
+        PathBuf::from("/work/dir/rel")
+    );
+    // Ambiente vazio: fallback relativo `0spof_cache` também é absolutizado.
+    assert_eq!(
+        cache_dir_from_env(|_| None, cwd()),
+        PathBuf::from("/work/dir/0spof_cache")
+    );
+    // SPOF_CACHE_DIR absoluto passa intacto.
+    let env = |k: &str| (k == "SPOF_CACHE_DIR").then(|| OsString::from("/abs/c"));
+    assert_eq!(cache_dir_from_env(env, cwd()), PathBuf::from("/abs/c"));
+    // Sem cwd: devolve o valor como veio (sem pânico).
+    assert_eq!(
+        cache_dir_from_env(|_| None, None),
+        PathBuf::from("0spof_cache")
+    );
+    // A função real continua absoluta.
     assert!(default_cache_dir().is_absolute());
 }
