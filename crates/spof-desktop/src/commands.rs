@@ -168,7 +168,7 @@ pub enum OpenTarget {
 /// Extensões de arquivos baixados que podem ser abertas pelo sistema (ALLOWLIST).
 /// Tudo o que não está aqui (scripts, executáveis, HTML/SVG, formatos com macro,
 /// atalhos, instaladores, extensão ausente...) é recusado.
-const ALLOWED_EXTENSIONS: &[&str] = &[
+pub const ALLOWED_EXTENSIONS: &[&str] = &[
     // documentos
     "pdf", "txt", "md", "csv", "rtf", "odt", "ods", "odp", "doc", "docx", "xls", "xlsx", "ppt",
     "pptx", // imagens raster
@@ -185,17 +185,24 @@ const ALLOWED_EXTENSIONS: &[&str] = &[
 /// descarta e executaria `a.exe.`), `:` (stream alternativo `a.pdf:stream`) e
 /// caracteres de controle. Extensão dupla (`a.pdf.exe`) cai na última extensão.
 pub fn is_safe_open_extension(file_name: &str) -> bool {
+    safe_extension_in(file_name, ALLOWED_EXTENSIONS).is_some()
+}
+
+/// Extensão (em caixa baixa) de `file_name` se estiver em `allowed` e o nome
+/// passar na higiene de [`is_safe_open_extension`]; senão `None`.
+pub(crate) fn safe_extension_in(file_name: &str, allowed: &[&str]) -> Option<String> {
     if file_name.ends_with([' ', '.']) || file_name.contains(':') {
-        return false;
+        return None;
     }
     if file_name.chars().any(|c| c.is_control()) {
-        return false;
+        return None;
     }
     match file_name.rsplit_once('.') {
         Some((stem, ext)) if !stem.is_empty() => {
-            ALLOWED_EXTENSIONS.contains(&ext.to_ascii_lowercase().as_str())
+            let ext = ext.to_ascii_lowercase();
+            allowed.contains(&ext.as_str()).then_some(ext)
         }
-        _ => false,
+        _ => None,
     }
 }
 
@@ -288,6 +295,28 @@ pub fn validate_open_target_in(
     if let Some(url) = parse_http_url(trimmed) {
         return Ok(OpenTarget::Url(url));
     }
+    let (path, canonical) = resolve_cache_file(trimmed, cache_dir, cwd)?;
+    let name_ok = |p: &std::path::Path| {
+        p.file_name()
+            .and_then(|n| n.to_str())
+            .is_some_and(is_safe_open_extension)
+    };
+    // O nome pedido (antes de seguir symlinks) e o canônico precisam ser seguros.
+    if !name_ok(&path) || !name_ok(&canonical) {
+        return Err("Tipo de arquivo não permitido para abertura".to_string());
+    }
+    Ok(OpenTarget::File(canonical))
+}
+
+/// Contenção compartilhada por abrir e visualizar: devolve `(caminho pedido
+/// absolutizado, caminho canônico)` de um arquivo REGULAR dentro de `cache_dir`.
+/// Recusa esquemas (inclusive http), relativos fora do cache, `..` e symlinks
+/// que saem do cache. Não olha extensão: isso é da allowlist de cada uso.
+pub(crate) fn resolve_cache_file(
+    trimmed: &str,
+    cache_dir: &std::path::Path,
+    cwd: &std::path::Path,
+) -> Result<(std::path::PathBuf, std::path::PathBuf), String> {
     // Esquema desconhecido (javascript:, data:, file:, ftp:, ...) não é caminho local.
     let has_scheme = trimmed.split_once(':').is_some_and(|(s, _)| {
         s.len() > 1
@@ -313,16 +342,7 @@ pub fn validate_open_target_in(
     if !canonical.is_file() {
         return Err("O destino não é um arquivo".to_string());
     }
-    let name_ok = |p: &std::path::Path| {
-        p.file_name()
-            .and_then(|n| n.to_str())
-            .is_some_and(is_safe_open_extension)
-    };
-    // O nome pedido (antes de seguir symlinks) e o canônico precisam ser seguros.
-    if !name_ok(&path) || !name_ok(&canonical) {
-        return Err("Tipo de arquivo não permitido para abertura".to_string());
-    }
-    Ok(OpenTarget::File(canonical))
+    Ok((path, canonical))
 }
 
 pub fn handle_open_target(target: &str) -> Result<(), String> {

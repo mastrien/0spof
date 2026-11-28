@@ -15,6 +15,9 @@ use crate::dto::{
     SectionDto, SessionInfoDto, SyncSummaryDto, SystemStatusDto, UpcomingDeadlineDto,
     UpdateInfoDto,
 };
+use crate::offline_view::{
+    handle_get_open_capabilities, handle_read_offline_page, OfflinePageDto, OpenCapabilitiesDto,
+};
 use spof_core::CourseExportSelection;
 use std::sync::Arc;
 
@@ -105,6 +108,16 @@ pub async fn download_activity_media(
     allow_video: bool,
 ) -> Result<String, String> {
     handle_download_activity_media(&state, activity_id, allow_video).await
+}
+
+#[tauri::command]
+pub fn read_offline_page(path: String) -> Result<OfflinePageDto, String> {
+    handle_read_offline_page(&path)
+}
+
+#[tauri::command]
+pub fn get_open_capabilities() -> OpenCapabilitiesDto {
+    handle_get_open_capabilities()
 }
 
 #[tauri::command]
