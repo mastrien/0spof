@@ -285,6 +285,56 @@ fn fold(s: &str) -> String {
         .collect()
 }
 
+/// Afirmações que o app não pode fazer (validação, reenvio automático, comprovação de
+/// entrega). Substring sobre texto já passado por `fold`. É conservadora de propósito: também
+/// barra negações ("não é validada"); reescreva a frase em vez de afrouxar a lista. Formas
+/// como "não valida a assinatura" (3ª pessoa, sem "-ada/-ar") não são barradas.
+const FORBIDDEN: &[&str] = &[
+    "enviado ao moodle",
+    "reenvio automatico",
+    "reenvia",
+    "retentativa",
+    "atesta",
+    "validado",
+    "validada",
+    "validar",
+    "validacao",
+    "comprova a entrega",
+    "confirmado pelo moodle",
+];
+
+fn forbidden_hit(folded: &str) -> Option<&'static str> {
+    FORBIDDEN.iter().copied().find(|w| folded.contains(w))
+}
+
+#[test]
+fn guarda_de_palavras_proibidas_cobre_validada_e_validar() {
+    for bad in [
+        "Entrega validada pelo app",
+        "O app vai validar o arquivo",
+        "Arquivo VALIDADO",
+        "Validação do arquivo",
+        "Reenvio automático",
+    ] {
+        assert!(
+            forbidden_hit(&fold(bad)).is_some(),
+            "{bad:?} deveria barrar"
+        );
+    }
+}
+
+#[test]
+fn guarda_nao_barra_texto_legitimo() {
+    for ok in [
+        "O app não valida a assinatura do Moodle",
+        "Novo painel de novidades ao atualizar",
+        "Prazos mais claros na lista",
+        "Você envia de novo quando quiser, manualmente",
+    ] {
+        assert_eq!(forbidden_hit(&fold(ok)), None, "{ok:?} não deveria barrar");
+    }
+}
+
 #[test]
 fn fold_ignora_caixa_e_acentos() {
     assert_eq!(
@@ -317,17 +367,6 @@ fn json_embutido_e_valido() {
     let raw: Vec<PatchNote> = serde_json::from_str(PATCH_NOTES_JSON).expect("JSON válido");
     assert!(!raw.is_empty());
     let mut seen = std::collections::HashSet::new();
-    let forbidden = [
-        "enviado ao moodle",
-        "reenvio automatico",
-        "reenvia",
-        "retentativa",
-        "atesta",
-        "validado",
-        "validacao",
-        "comprova a entrega",
-        "confirmado pelo moodle",
-    ];
     for n in &raw {
         let v =
             Version::parse(&n.version).unwrap_or_else(|| panic!("versão inválida {}", n.version));
@@ -347,9 +386,12 @@ fn json_embutido_e_valido() {
         for h in &n.highlights {
             assert!(!h.text.trim().is_empty(), "texto vazio em {}", n.version);
             let lower = fold(&format!("{} {}", n.title, h.text));
-            for w in forbidden {
-                assert!(!lower.contains(w), "texto proibido {w:?} em {}", n.version);
-            }
+            assert_eq!(
+                forbidden_hit(&lower),
+                None,
+                "texto proibido em {}",
+                n.version
+            );
         }
     }
     let ordered = embedded_notes();
