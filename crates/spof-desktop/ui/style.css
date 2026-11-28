@@ -1606,6 +1606,87 @@ h3 {
   border-radius: 4px;
 }
 
+/* Conteúdo HTML vindo do Moodle: nunca pode escapar do cartão (#44).
+   !important nos limites porque width/height presentacionais ou inline
+   não podem vencer o contêiner. */
+.course-detail-layout > *,
+.section-card,
+.section-activities,
+.activity-card {
+  min-width: 0;
+}
+
+.section-card,
+.activity-card .item-content {
+  max-width: 100%;
+}
+
+.section-summary,
+.activity-description {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.section-summary img,
+.activity-description img,
+.section-summary video,
+.activity-description video,
+.section-summary canvas,
+.activity-description canvas,
+.section-summary svg,
+.activity-description svg {
+  max-width: 100% !important;
+  height: auto !important;
+}
+
+.section-summary iframe,
+.activity-description iframe,
+.section-summary embed,
+.activity-description embed,
+.section-summary object,
+.activity-description object {
+  max-width: 100% !important;
+}
+
+.section-summary table,
+.activity-description table {
+  display: block;
+  max-width: 100% !important;
+  overflow-x: auto;
+  border-collapse: collapse;
+}
+
+.section-summary th,
+.activity-description th,
+.section-summary td,
+.activity-description td {
+  padding: 4px 8px;
+  border: 1px solid var(--line);
+  vertical-align: top;
+  overflow-wrap: normal;
+  word-break: normal;
+}
+
+.section-summary pre,
+.activity-description pre {
+  max-width: 100%;
+  overflow-x: auto;
+  margin: 6px 0 8px;
+  padding: 8px 10px;
+  background: var(--neutral-soft);
+  border-radius: 6px;
+  font-family: ui-monospace, monospace;
+  font-size: 12px;
+  overflow-wrap: normal;
+}
+
+.section-summary pre code,
+.activity-description pre code {
+  padding: 0;
+  background: none;
+}
+
 /* ------------------------------------------------------------------ Fila de envio */
 
 .outbox-layout {

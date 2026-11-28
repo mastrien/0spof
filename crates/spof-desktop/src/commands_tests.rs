@@ -245,3 +245,97 @@ fn test_desktop_last_sync_report_carries_save_error() {
     let read = handle_get_last_sync_report(&db).unwrap().unwrap();
     assert_eq!(read.save_error.as_deref(), Some("disco cheio"));
 }
+
+#[test]
+fn test_open_target_accepts_http_urls() {
+    let dir = tempfile::tempdir().unwrap();
+    for ok in [
+        "https://moodle.test/mod/page/view.php?id=1&x=2",
+        "http://moodle.test/a",
+        "  HTTPS://Moodle.Test/a  ",
+    ] {
+        assert!(
+            matches!(validate_open_target(ok, dir.path()), Ok(OpenTarget::Url(_))),
+            "{ok}"
+        );
+    }
+}
+
+#[test]
+fn test_open_target_rejects_dangerous_schemes_and_urls() {
+    let dir = tempfile::tempdir().unwrap();
+    for bad in [
+        "javascript:alert(1)",
+        "JaVaScRiPt:alert(1)",
+        "data:text/html;base64,AAAA",
+        "file:///etc/passwd",
+        "ftp://x.test/a",
+        "vbscript:msgbox(1)",
+        "ms-msdt:/id PCWDiagnostic",
+        "https://",
+        "https:///x",
+        "https://a.test/ b",
+        "https://a.test/\"&calc",
+        "https://a.test/\nx",
+        "calc.exe",
+        "../etc/passwd",
+        "",
+    ] {
+        assert!(validate_open_target(bad, dir.path()).is_err(), "{bad}");
+    }
+}
+
+#[test]
+fn test_open_target_local_files_only_inside_cache() {
+    let cache = tempfile::tempdir().unwrap();
+    let outside = tempfile::tempdir().unwrap();
+    let inside_file = cache.path().join("aula.pdf");
+    std::fs::write(&inside_file, b"x").unwrap();
+    let outside_file = outside.path().join("segredo.pdf");
+    std::fs::write(&outside_file, b"x").unwrap();
+    let exe = cache.path().join("malware.EXE");
+    std::fs::write(&exe, b"x").unwrap();
+    std::fs::create_dir(cache.path().join("sub")).unwrap();
+
+    assert!(matches!(
+        validate_open_target(inside_file.to_str().unwrap(), cache.path()),
+        Ok(OpenTarget::File(_))
+    ));
+    assert!(validate_open_target(outside_file.to_str().unwrap(), cache.path()).is_err());
+    assert!(validate_open_target(exe.to_str().unwrap(), cache.path()).is_err());
+    assert!(
+        validate_open_target(cache.path().join("sub").to_str().unwrap(), cache.path()).is_err()
+    );
+    assert!(validate_open_target(
+        cache.path().join("nao-existe.pdf").to_str().unwrap(),
+        cache.path()
+    )
+    .is_err());
+    // escape via ..
+    let traversal = format!(
+        "{}/sub/../../{}",
+        cache.path().display(),
+        outside_file.file_name().unwrap().to_string_lossy()
+    );
+    assert!(validate_open_target(&traversal, cache.path()).is_err());
+}
+
+#[test]
+fn test_tauri_conf_has_restrictive_csp() {
+    let conf: serde_json::Value =
+        serde_json::from_str(include_str!("../tauri.conf.json")).expect("tauri.conf.json");
+    let csp = conf["app"]["security"]["csp"]
+        .as_str()
+        .expect("csp precisa estar definida (não null)");
+    for required in [
+        "default-src 'self'",
+        "script-src 'self'",
+        "object-src 'none'",
+        "frame-src 'none'",
+        "base-uri 'none'",
+    ] {
+        assert!(csp.contains(required), "CSP sem `{required}`: {csp}");
+    }
+    assert!(!csp.contains("script-src 'self' 'unsafe-inline'"));
+    assert!(!csp.contains("unsafe-eval"));
+}
