@@ -133,7 +133,7 @@ fn limite_de_versoes_acumuladas() {
     let many: Vec<PatchNote> = (1..=9).map(|i| note(&format!("0.{i}.0"))).collect();
     let sorted = parse_notes(&serde_json::to_string(&many).unwrap());
     let d = decide("0.9.0", None, true, &sorted);
-    assert_eq!(d.show.len(), MAX_UNSEEN);
+    assert_eq!(d.show.len(), 5);
     assert_eq!(d.show[0].version, "0.9.0");
 }
 
@@ -222,6 +222,43 @@ fn existe_nota_para_a_versao_do_workspace() {
     );
 }
 
+/// Minúsculas e sem acentos, para a guarda de palavras proibidas.
+fn fold(s: &str) -> String {
+    s.to_lowercase()
+        .chars()
+        .map(|c| match c {
+            'á' | 'à' | 'â' | 'ã' | 'ä' => 'a',
+            'é' | 'è' | 'ê' | 'ë' => 'e',
+            'í' | 'ì' | 'î' | 'ï' => 'i',
+            'ó' | 'ò' | 'ô' | 'õ' | 'ö' => 'o',
+            'ú' | 'ù' | 'û' | 'ü' => 'u',
+            'ç' => 'c',
+            other => other,
+        })
+        .collect()
+}
+
+#[test]
+fn fold_ignora_caixa_e_acentos() {
+    assert_eq!(
+        fold("Validação do ARQUIVO, Reenvio Automático"),
+        "validacao do arquivo, reenvio automatico"
+    );
+    assert!(fold("com retentativa automática e validação do arquivo").contains("retentativa"));
+    assert!(fold("com retentativa automática e validação do arquivo").contains("validacao"));
+}
+
+#[test]
+fn ordem_de_prerelease_segue_o_semver() {
+    assert_eq!(compare_versions("0.6.0", "0.6.0-rc.1"), Some(Greater));
+    assert_eq!(compare_versions("0.6.0-rc.1", "0.6.0"), Some(Less));
+    assert_eq!(compare_versions("0.6.0-rc.2", "0.6.0-rc.1"), Some(Greater));
+    assert_eq!(compare_versions("0.6.0-rc.1", "0.6.0-rc.2"), Some(Less));
+    // Identificador numérico < alfanumérico, nos dois sentidos.
+    assert_eq!(compare_versions("0.6.0-1", "0.6.0-alpha"), Some(Less));
+    assert_eq!(compare_versions("0.6.0-alpha", "0.6.0-1"), Some(Greater));
+}
+
 #[test]
 fn json_embutido_e_valido() {
     let raw: Vec<PatchNote> = serde_json::from_str(PATCH_NOTES_JSON).expect("JSON válido");
@@ -229,9 +266,14 @@ fn json_embutido_e_valido() {
     let mut seen = std::collections::HashSet::new();
     let forbidden = [
         "enviado ao moodle",
-        "reenvio automático",
+        "reenvio automatico",
+        "reenvia",
+        "retentativa",
         "atesta",
         "validado",
+        "validacao",
+        "comprova a entrega",
+        "confirmado pelo moodle",
     ];
     for n in &raw {
         let v =
@@ -251,7 +293,7 @@ fn json_embutido_e_valido() {
         assert!(!n.highlights.is_empty(), "sem destaques em {}", n.version);
         for h in &n.highlights {
             assert!(!h.text.trim().is_empty(), "texto vazio em {}", n.version);
-            let lower = format!("{} {}", n.title, h.text).to_lowercase();
+            let lower = fold(&format!("{} {}", n.title, h.text));
             for w in forbidden {
                 assert!(!lower.contains(w), "texto proibido {w:?} em {}", n.version);
             }
