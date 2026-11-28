@@ -60,11 +60,8 @@ pub fn run() {
     let db =
         Database::open(&db_path).expect("Failed to initialize SQLite database for 0spof desktop");
     let state = AppState::new(db);
-    // Instalação nova grava a versão atual antes de qualquer dado existir (sem abrir o painel).
-    if let Err(e) = data_commands::handle_get_patch_notes_state(&state) {
-        eprintln!("0spof: novidades da versão indisponíveis: {e}");
-    }
-    try_load_dotenv_session(&state);
+    // Instalação nova grava a versão atual antes de qualquer dado/sessão (sem abrir o painel).
+    data_commands::startup_record_patch_notes(&state, try_load_dotenv_session);
     let _ = sync_commands::handle_start_sync_server(&state);
     let app_state = Arc::new(state);
 

@@ -25,6 +25,34 @@ impl Database {
         Ok(())
     }
 
+    /// Atualiza uma chave de forma atômica (leitura + decisão + gravação numa transação
+    /// `BEGIN IMMEDIATE`, que trava escritores de outras conexões/instâncias). `decide` recebe
+    /// o valor atual e devolve o novo, ou `None` para não gravar. Retorna se gravou.
+    pub fn meta_update<F>(&self, key: &str, decide: F) -> Result<bool>
+    where
+        F: FnOnce(Option<&str>) -> Option<String>,
+    {
+        let mut conn = self.conn.lock().unwrap();
+        let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        let current: Option<String> = tx
+            .query_row(
+                "SELECT value FROM app_meta WHERE key = ?1",
+                params![key],
+                |r| r.get(0),
+            )
+            .optional()?;
+        let Some(new) = decide(current.as_deref()) else {
+            return Ok(false);
+        };
+        tx.execute(
+            "INSERT INTO app_meta (key, value) VALUES (?1, ?2)
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            params![key, new],
+        )?;
+        tx.commit()?;
+        Ok(true)
+    }
+
     /// Bytes alocados pelo banco SQLite (páginas em uso x tamanho da página).
     pub fn database_size_bytes(&self) -> Result<u64> {
         let conn = self.conn.lock().unwrap();

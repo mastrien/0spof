@@ -207,6 +207,53 @@ fn mark_seen_nao_regride_e_rejeita_invalida() {
     assert!(!s.should_open);
 }
 
+#[test]
+fn mark_seen_concorrente_nunca_regride() {
+    use std::sync::mpsc;
+    use std::time::Duration;
+    let dir = tempfile::TempDir::new().unwrap();
+    let path = dir.path().join("spof.db");
+    let a = Database::open(&path).unwrap();
+    let b = Database::open(&path).unwrap();
+    let (tx, rx) = mpsc::channel::<()>();
+    std::thread::scope(|s| {
+        // Instância antiga (0.6.0): depois de ler, espera a nova (0.7.0) terminar. Com a
+        // transação imediata a nova fica bloqueada e a espera expira; sem ela, a antiga
+        // gravaria por cima.
+        let a = &a;
+        let b = &b;
+        let old = s.spawn(move || {
+            mark_seen_with_hook(a, "0.6.0", || {
+                let _ = rx.recv_timeout(Duration::from_millis(400));
+            })
+        });
+        std::thread::sleep(Duration::from_millis(100));
+        let new = s.spawn(move || {
+            let r = mark_seen(b, "0.7.0");
+            let _ = tx.send(());
+            r
+        });
+        old.join().unwrap().unwrap();
+        new.join().unwrap().unwrap();
+    });
+    assert_eq!(
+        a.meta_get(LAST_SEEN_KEY).unwrap().as_deref(),
+        Some("0.7.0"),
+        "o marcador regrediu"
+    );
+}
+
+#[test]
+fn mark_seen_sequencial_entre_conexoes_fica_na_maior() {
+    let dir = tempfile::TempDir::new().unwrap();
+    let path = dir.path().join("spof.db");
+    let a = Database::open(&path).unwrap();
+    let b = Database::open(&path).unwrap();
+    mark_seen(&b, "0.7.0").unwrap();
+    mark_seen(&a, "0.6.0").unwrap();
+    assert_eq!(a.meta_get(LAST_SEEN_KEY).unwrap().as_deref(), Some("0.7.0"));
+}
+
 // ---- guarda de release e conteúdo do JSON
 
 #[test]
@@ -238,6 +285,56 @@ fn fold(s: &str) -> String {
         .collect()
 }
 
+/// Afirmações que o app não pode fazer (validação, reenvio automático, comprovação de
+/// entrega). Substring sobre texto já passado por `fold`. É conservadora de propósito: também
+/// barra negações ("não é validada"); reescreva a frase em vez de afrouxar a lista. Formas
+/// como "não valida a assinatura" (3ª pessoa, sem "-ada/-ar") não são barradas.
+const FORBIDDEN: &[&str] = &[
+    "enviado ao moodle",
+    "reenvio automatico",
+    "reenvia",
+    "retentativa",
+    "atesta",
+    "validado",
+    "validada",
+    "validar",
+    "validacao",
+    "comprova a entrega",
+    "confirmado pelo moodle",
+];
+
+fn forbidden_hit(folded: &str) -> Option<&'static str> {
+    FORBIDDEN.iter().copied().find(|w| folded.contains(w))
+}
+
+#[test]
+fn guarda_de_palavras_proibidas_cobre_validada_e_validar() {
+    for bad in [
+        "Entrega validada pelo app",
+        "O app vai validar o arquivo",
+        "Arquivo VALIDADO",
+        "Validação do arquivo",
+        "Reenvio automático",
+    ] {
+        assert!(
+            forbidden_hit(&fold(bad)).is_some(),
+            "{bad:?} deveria barrar"
+        );
+    }
+}
+
+#[test]
+fn guarda_nao_barra_texto_legitimo() {
+    for ok in [
+        "O app não valida a assinatura do Moodle",
+        "Novo painel de novidades ao atualizar",
+        "Prazos mais claros na lista",
+        "Você envia de novo quando quiser, manualmente",
+    ] {
+        assert_eq!(forbidden_hit(&fold(ok)), None, "{ok:?} não deveria barrar");
+    }
+}
+
 #[test]
 fn fold_ignora_caixa_e_acentos() {
     assert_eq!(
@@ -250,6 +347,12 @@ fn fold_ignora_caixa_e_acentos() {
 
 #[test]
 fn ordem_de_prerelease_segue_o_semver() {
+    // Mesmo prefixo: quem tem mais campos é maior.
+    assert_eq!(
+        compare_versions("0.6.0-rc.1.1", "0.6.0-rc.1"),
+        Some(Greater)
+    );
+    assert_eq!(compare_versions("0.6.0-rc.1", "0.6.0-rc.1.1"), Some(Less));
     assert_eq!(compare_versions("0.6.0", "0.6.0-rc.1"), Some(Greater));
     assert_eq!(compare_versions("0.6.0-rc.1", "0.6.0"), Some(Less));
     assert_eq!(compare_versions("0.6.0-rc.2", "0.6.0-rc.1"), Some(Greater));
@@ -264,17 +367,6 @@ fn json_embutido_e_valido() {
     let raw: Vec<PatchNote> = serde_json::from_str(PATCH_NOTES_JSON).expect("JSON válido");
     assert!(!raw.is_empty());
     let mut seen = std::collections::HashSet::new();
-    let forbidden = [
-        "enviado ao moodle",
-        "reenvio automatico",
-        "reenvia",
-        "retentativa",
-        "atesta",
-        "validado",
-        "validacao",
-        "comprova a entrega",
-        "confirmado pelo moodle",
-    ];
     for n in &raw {
         let v =
             Version::parse(&n.version).unwrap_or_else(|| panic!("versão inválida {}", n.version));
@@ -294,9 +386,12 @@ fn json_embutido_e_valido() {
         for h in &n.highlights {
             assert!(!h.text.trim().is_empty(), "texto vazio em {}", n.version);
             let lower = fold(&format!("{} {}", n.title, h.text));
-            for w in forbidden {
-                assert!(!lower.contains(w), "texto proibido {w:?} em {}", n.version);
-            }
+            assert_eq!(
+                forbidden_hit(&lower),
+                None,
+                "texto proibido em {}",
+                n.version
+            );
         }
     }
     let ordered = embedded_notes();
