@@ -33,6 +33,13 @@ function formatDate(dateStr) {
   }
 }
 
+// HTML vindo do Moodle (resumos/descrições): sempre passa pelo sanitizador
+// (ui/sanitize.js, allowlist). Sem o módulo, falha fechado: texto escapado.
+function moodleHtml(html) {
+  const san = window.SpofSanitize;
+  return san ? san.sanitizeMoodleHtml(html) : escapeHtml(html);
+}
+
 function escapeHtml(str) {
   return String(str ?? "")
     .replace(/&/g, "&amp;")
@@ -1067,7 +1074,7 @@ function getActivityBadge(actType) {
     quiz: `<svg viewBox="0 0 24 24" width="13" height="13" stroke="currentColor" fill="none" stroke-width="2"><polyline points="9 11 12 14 22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg> <span>Questionário</span>`,
     page: `<svg viewBox="0 0 24 24" width="13" height="13" stroke="currentColor" fill="none" stroke-width="2"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg> <span>Página</span>`,
   };
-  return icons[actType] || `<svg viewBox="0 0 24 24" width="13" height="13" stroke="currentColor" fill="none" stroke-width="2"><circle cx="12" cy="12" r="10"/></svg> <span>${actType}</span>`;
+  return icons[actType] || `<svg viewBox="0 0 24 24" width="13" height="13" stroke="currentColor" fill="none" stroke-width="2"><circle cx="12" cy="12" r="10"/></svg> <span>${escapeHtml(actType)}</span>`;
 }
 
 // Ícone/rótulo do tipo de recurso na lista de atividades da disciplina.
@@ -1205,14 +1212,14 @@ async function openCourseDetail(courseId) {
       bannerHtml +
       sections
         .map((sec, secIdx) => {
-          const summaryHtml = sec.summary ? `<div class="section-summary">${sec.summary}</div>` : "";
+          const summaryHtml = sec.summary ? `<div class="section-summary">${moodleHtml(sec.summary)}</div>` : "";
           const activitiesHtml =
             !sec.activities || sec.activities.length === 0
               ? `<p class="muted-line">Nenhuma atividade nesta seção.</p>`
               : sec.activities
                   .map((act) => {
                     const descHtml = act.description
-                      ? `<div class="activity-description">${act.description}</div>`
+                      ? `<div class="activity-description">${moodleHtml(act.description)}</div>`
                       : "";
                     const hasLocalFile = act.local_file_path && act.local_file_path.length > 0;
                     const isVideo =
@@ -1288,7 +1295,7 @@ async function openCourseDetail(courseId) {
 
                     const dueDateHtml =
                       act.activity_type === "assign" && act.due_date
-                        ? `<span class="due-date-tag"><svg viewBox="0 0 24 24" width="12" height="12" stroke="currentColor" fill="none" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg> Prazo: ${formatDate(act.due_date)}</span>`
+                        ? `<span class="due-date-tag"><svg viewBox="0 0 24 24" width="12" height="12" stroke="currentColor" fill="none" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg> Prazo: ${escapeHtml(formatDate(act.due_date))}</span>`
                         : "";
 
                     const kind = activityKind(act, hasLocalFile, isVideo);
