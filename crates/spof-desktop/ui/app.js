@@ -2682,6 +2682,8 @@ async function renderPatchNotes(state) {
 
 async function openPatchNotes(state, opener) {
   if (!patchNotesModal || !patchNotesModal.classList.contains("hidden")) return;
+  // Já há outro modal aberto (ex.: visualizador offline): não abre por cima.
+  if (document.querySelector(".modal:not(.hidden)")) return;
   patchNotesReturnFocus = opener || btnWhatsNew || null;
   await renderPatchNotes(state);
   patchNotesModal.classList.remove("hidden");
@@ -2783,6 +2785,8 @@ function showOfflineViewerError(message) {
 
 async function openOfflineViewer(path, opener) {
   if (!offlineViewerModal || !offlineViewerModal.classList.contains("hidden")) return;
+  // Nunca um modal sobre o outro (Esc/foco ficariam ambíguos).
+  if (document.querySelector(".modal:not(.hidden)")) return;
   const caps = window.SpofOfflineCaps;
   const name = caps ? caps.fileName(path) : "Cópia offline";
   offlineViewerReturnFocus = opener || null;

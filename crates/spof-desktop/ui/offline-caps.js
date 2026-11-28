@@ -20,7 +20,8 @@
     if (/[ .]$/.test(n) || n.indexOf(":") >= 0 || /[\u0000-\u001f\u007f-\u009f]/.test(n)) return null;
     var i = n.lastIndexOf(".");
     if (i <= 0) return null;
-    return n.slice(i + 1).toLowerCase();
+    // minúsculas ASCII-only (toLowerCase() converte p.ex. o sinal Kelvin em "k"), como o Rust
+    return n.slice(i + 1).replace(/[A-Z]/g, function (c) { return String.fromCharCode(c.charCodeAt(0) + 32); });
   }
 
   function classifyLocalFile(path, caps) {

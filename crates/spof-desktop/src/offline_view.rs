@@ -154,13 +154,16 @@ fn decode_html(bytes: &[u8]) -> String {
     }
     for (bom, be) in [(&[0xFF, 0xFE], false), (&[0xFE, 0xFF], true)] {
         if let Some(rest) = bytes.strip_prefix(bom) {
+            // `as_chunks` descarta o byte sobrando de um comprimento ímpar.
             let units: Vec<u16> = rest
-                .chunks_exact(2)
+                .as_chunks::<2>()
+                .0
+                .iter()
                 .map(|c| {
                     if be {
-                        u16::from_be_bytes([c[0], c[1]])
+                        u16::from_be_bytes(*c)
                     } else {
-                        u16::from_le_bytes([c[0], c[1]])
+                        u16::from_le_bytes(*c)
                     }
                 })
                 .collect();
@@ -173,24 +176,50 @@ fn decode_html(bytes: &[u8]) -> String {
     String::from_utf8_lossy(bytes).into_owned()
 }
 
-/// `charset=` declarado nos primeiros 1024 bytes é latin1/windows-1252/ascii?
+/// Índice do `>` que fecha a tag iniciada antes de `from`, ignorando `>` entre aspas.
+fn tag_end(s: &str, from: usize) -> Option<usize> {
+    let mut quote = None;
+    for (i, b) in s.bytes().enumerate().skip(from) {
+        match (quote, b) {
+            (None, b'"' | b'\'') => quote = Some(b),
+            (Some(q), _) if q == b => quote = None,
+            (None, b'>') => return Some(i),
+            _ => {}
+        }
+    }
+    None
+}
+
+/// Há `<meta ... charset=latin1/windows-1252/ascii ...>` nos primeiros 1024 bytes?
+/// Só vale a declaração DENTRO de uma tag `<meta>` (`charset=` ou
+/// `http-equiv`/`content`); o texto "charset=iso-8859-1" no corpo não conta.
 fn declared_latin1(bytes: &[u8]) -> bool {
-    let head: String = bytes[..bytes.len().min(1024)]
-        .iter()
-        .map(|&b| b.to_ascii_lowercase() as char)
-        .collect();
-    let Some(i) = head.find("charset") else {
-        return false;
-    };
-    let value: String = head[i + 7..]
-        .trim_start_matches([' ', '=', '"', '\''])
-        .chars()
-        .take_while(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
-        .collect();
-    matches!(
-        value.as_str(),
-        "iso-8859-1" | "iso8859-1" | "latin1" | "windows-1252" | "cp1252" | "us-ascii"
-    )
+    let head = String::from_utf8_lossy(&bytes[..bytes.len().min(1024)]).to_ascii_lowercase();
+    let mut pos = 0;
+    while let Some(rel) = head[pos..].find("<meta") {
+        let start = pos + rel + 5;
+        let end = tag_end(&head, start).unwrap_or(head.len());
+        let tag = &head[start..end];
+        pos = end;
+        if !tag.starts_with(|c: char| c.is_ascii_whitespace() || c == '/') {
+            continue; // `<metadata>` etc.
+        }
+        if let Some(i) = tag.find("charset") {
+            let value: String = tag[i + 7..]
+                .trim_start()
+                .strip_prefix('=')
+                .unwrap_or("")
+                .trim_start_matches([' ', '"', '\''])
+                .chars()
+                .take_while(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
+                .collect();
+            return matches!(
+                value.as_str(),
+                "iso-8859-1" | "iso8859-1" | "latin1" | "windows-1252" | "cp1252" | "us-ascii"
+            );
+        }
+    }
+    false
 }
 
 fn cp1252(b: u8) -> char {
@@ -208,8 +237,16 @@ fn cp1252(b: u8) -> char {
 /// Conteúdo do primeiro `<title>` (texto, entidades básicas decodificadas, até 200 chars).
 fn extract_title(html: &str) -> Option<String> {
     let lower = html.to_ascii_lowercase();
-    let open = lower.find("<title")?;
-    let start = open + lower[open..].find('>')? + 1;
+    let mut from = 0;
+    let open = loop {
+        let o = from + lower[from..].find("<title")?;
+        if lower[o + 6..].starts_with(|c: char| c == '>' || c == '/' || c.is_ascii_whitespace()) {
+            break o;
+        }
+        from = o + 6;
+    };
+    // `>` dentro de aspas num atributo (`<title x='>'>`) não fecha a tag.
+    let start = tag_end(&lower, open)? + 1;
     let end = start + lower[start..].find("</title")?;
     // `to_ascii_lowercase` preserva os índices de byte.
     let raw = html.get(start..end)?;

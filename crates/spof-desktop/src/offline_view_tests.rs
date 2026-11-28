@@ -207,3 +207,67 @@ fn test_parity_with_frontend_fixtures() {
         assert_eq!(classify_local_file(name), want, "{path:?}");
     }
 }
+
+#[test]
+fn test_utf16_bom_le_be_and_odd_length() {
+    let enc = |s: &str, be: bool, extra: &[u8]| {
+        let mut v = if be {
+            vec![0xFE, 0xFF]
+        } else {
+            vec![0xFF, 0xFE]
+        };
+        for u in s.encode_utf16() {
+            v.extend(if be { u.to_be_bytes() } else { u.to_le_bytes() });
+        }
+        v.extend(extra);
+        decode_html(&v)
+    };
+    assert_eq!(enc("<p>é ç</p>", false, &[]), "<p>é ç</p>");
+    assert_eq!(enc("<p>é ç</p>", true, &[]), "<p>é ç</p>");
+    // byte sobrando (comprimento ímpar) é descartado sem pânico
+    assert_eq!(enc("<p>é</p>", false, &[0x41]), "<p>é</p>");
+    assert_eq!(enc("<p>é</p>", true, &[0x41]), "<p>é</p>");
+    assert_eq!(decode_html(&[0xFF, 0xFE, 0x41]), "");
+}
+
+#[test]
+fn test_charset_only_counts_inside_meta_tag() {
+    let d = |s: &str| decode_html(s.as_bytes());
+    // texto "charset=iso-8859-1" no corpo de página UTF-8 não vira mojibake
+    assert_eq!(
+        d("<p>use charset=iso-8859-1 aqui: ç</p>"),
+        "<p>use charset=iso-8859-1 aqui: ç</p>"
+    );
+    assert!(!declared_latin1(b"<p>charset=iso-8859-1</p>"));
+    assert!(!declared_latin1(b"<metadata charset=latin1></metadata>"));
+    assert!(!declared_latin1(
+        b"<meta charset=\"utf-8\"><p>charset=latin1</p>"
+    ));
+    // formas válidas
+    assert!(declared_latin1(b"<META CHARSET=ISO-8859-1>"));
+    assert!(declared_latin1(b"<meta charset='windows-1252'>"));
+    assert!(declared_latin1(
+        b"<meta http-equiv=\"Content-Type\" content=\"text/html; charset=iso-8859-1\">"
+    ));
+    assert!(!declared_latin1(
+        b"<meta http-equiv=\"Content-Type\" content=\"text/html; charset=utf-8\">"
+    ));
+}
+
+#[test]
+fn test_title_with_quoted_gt_and_lookalike_tags() {
+    assert_eq!(
+        extract_title("<title x='>'>Olá</title>").as_deref(),
+        Some("Olá")
+    );
+    assert_eq!(
+        extract_title("<title x=\"a>b\">T</title>").as_deref(),
+        Some("T")
+    );
+    assert_eq!(
+        extract_title("<titlex>no</titlex><title>ok</title>").as_deref(),
+        Some("ok")
+    );
+    assert_eq!(extract_title("<title></title>"), None);
+    assert_eq!(extract_title("<p>sem título</p>"), None);
+}

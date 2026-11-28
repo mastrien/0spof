@@ -146,6 +146,19 @@ const check = (cond, msg) => { if (!cond) { failures++; console.log("FALHOU: " +
       if (SHOTS && n === "big.html") await page.screenshot({ path: `${SHOTS}/viewer-erro-${width}.png` });
       await page.keyboard.press("Escape");
     }
+    // --- Dois modais: nunca um sobre o outro; Esc fecha só o que está aberto
+    const pn = page.locator("#patch-notes-modal");
+    await page.evaluate(() => openPatchNotes({ current_version: "0.5.0", featured: [{ version: "0.5.0", title: "T", highlights: [{ text: "x", kind: "novo" }] }] }, null));
+    check(await pn.isVisible(), "Novidades abre");
+    await btn("legit.html").dispatchEvent("click"); await page.waitForTimeout(300);
+    check(!(await modal.isVisible()), "visualizador não abre com Novidades aberto");
+    await page.keyboard.press("Escape"); await page.waitForTimeout(200);
+    check(!(await pn.isVisible()) && !(await modal.isVisible()), "Esc fecha só Novidades");
+    await btn("legit.html").click(); await page.waitForTimeout(300);
+    await page.evaluate(() => openPatchNotes({ current_version: "0.5.0", featured: [] }, null));
+    check(!(await pn.isVisible()) && (await modal.isVisible()), "Novidades não abre sobre o visualizador");
+    await page.keyboard.press("Escape");
+    check(!(await modal.isVisible()), "Esc fecha o visualizador");
     const viol = await page.evaluate(() => window.__viol);
     const badViol = viol.filter((v) => !/^(script-src-attr|script-src-elem <- inline|base-uri <- https:\/\/evil\.test\/)/.test(v));
     check(badViol.length === 0 && errors.length === 0, "sem violações de CSP inesperadas nem erros de página: " + JSON.stringify({ viol, errors }));

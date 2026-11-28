@@ -29,6 +29,9 @@
     ["a.pdf:stream", "unsupported"],
     ["a.js", "unsupported"],
     ["a.docm", "unsupported"],
+    ["a.m\u212Av", "unsupported"],
+    ["a.\u0130mg", "unsupported"],
+    ["a.pDf", "open"],
     ["", "unsupported"]
   ]
 }
