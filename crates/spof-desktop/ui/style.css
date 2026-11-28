@@ -2602,3 +2602,127 @@ h3 {
     padding: 0 16px 24px;
   }
 }
+
+/* ------------------------------------------------------------------ Novidades */
+
+.whats-new {
+  width: 100%;
+  height: 34px;
+  margin-bottom: 10px;
+  border: 0;
+  border-radius: var(--radius-control);
+  padding: 0 10px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 13px;
+  font-weight: 500;
+  text-align: left;
+  background: transparent;
+  color: var(--navy-mute);
+  transition: background 0.15s, color 0.15s;
+}
+
+.whats-new:hover {
+  background: rgba(255, 255, 255, 0.07);
+  color: #fff;
+}
+
+.whats-new-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex: none;
+  background: #f0a35e;
+  box-shadow: 0 0 0 3px rgba(240, 163, 94, 0.28);
+}
+
+.whats-new-dot[hidden] {
+  display: none;
+}
+
+.patch-notes-content {
+  width: min(600px, 100%);
+}
+
+.patch-notes-body {
+  padding: 0 26px 6px;
+  overflow-y: auto;
+  min-height: 0;
+}
+
+.patch-version + .patch-version {
+  margin-top: 22px;
+  padding-top: 18px;
+  border-top: 1px solid var(--line);
+}
+
+.patch-version-meta {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.patch-version h3 {
+  margin-top: 2px;
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.patch-group {
+  margin-top: 12px;
+}
+
+.patch-group .chip {
+  margin-bottom: 6px;
+}
+
+.patch-group ul {
+  list-style: disc;
+  padding-left: 20px;
+}
+
+.patch-group li {
+  margin: 4px 0;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--ink-2);
+}
+
+.patch-history {
+  margin-top: 20px;
+  border-top: 1px solid var(--line);
+  padding-top: 10px;
+}
+
+.patch-history-title {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin-bottom: 4px;
+}
+
+.patch-history details {
+  border-bottom: 1px solid var(--line-soft);
+  padding: 8px 0;
+}
+
+.patch-history summary {
+  cursor: pointer;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.patch-history summary:focus-visible {
+  outline: 2px solid var(--action);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+.patch-history details[open] > summary {
+  margin-bottom: 4px;
+}

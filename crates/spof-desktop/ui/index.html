@@ -46,6 +46,11 @@
         </button>
       </nav>
       <div class="sidebar-footer">
+        <button id="btn-whats-new" class="whats-new" type="button" aria-haspopup="dialog">
+          <svg class="nav-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9Z"/><path d="M19 3v4M17 5h4"/></svg>
+          <span class="nav-text">Novidades</span>
+          <span id="whats-new-dot" class="whats-new-dot" hidden><span class="sr-only">Há novidades não vistas</span></span>
+        </button>
         <div class="session-card">
           <div class="status-indicator">
             <span class="dot" id="session-dot"></span>
@@ -398,6 +403,23 @@
           </div>
         </div>
       </section>
+      <div id="patch-notes-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="patch-notes-title">
+        <div class="modal-content patch-notes-content">
+          <div class="modal-header">
+            <div>
+              <p class="eyebrow" id="patch-notes-eyebrow">Novidades</p>
+              <h2 id="patch-notes-title">Novidades da versão</h2>
+            </div>
+            <button id="btn-close-patch-notes" class="btn-close" type="button" aria-label="Fechar novidades">
+              <svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" fill="none" stroke-width="2" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+            </button>
+          </div>
+          <div id="patch-notes-body" class="patch-notes-body"></div>
+          <div class="modal-footer">
+            <button id="btn-patch-notes-ok" class="btn btn-primary" type="button">Entendi</button>
+          </div>
+        </div>
+      </div>
       <div id="proof-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="proof-title">
         <div class="modal-content">
           <div class="modal-header">
