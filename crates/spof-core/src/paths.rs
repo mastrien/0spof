@@ -45,6 +45,16 @@ pub fn resolve_cache_dir(env: impl Fn(&str) -> Option<OsString>) -> PathBuf {
     }
 }
 
+/// Torna `path` absoluto juntando-o a `cwd` quando relativo (lexical: não toca
+/// o disco nem resolve `..`). Caminhos já absolutos passam inalterados.
+pub fn absolutize_against(path: PathBuf, cwd: &Path) -> PathBuf {
+    if path.is_absolute() {
+        path
+    } else {
+        cwd.join(path)
+    }
+}
+
 /// Caminho do banco e se o diretório pai é gerenciado pelo app (e portanto
 /// deve ser criado).
 fn resolve_db_path_inner(
@@ -251,6 +261,23 @@ mod tests {
     fn cache_falls_back_to_relative_when_nothing_usable() {
         let env = env_of(&[("XDG_DATA_HOME", "rel"), ("HOME", "")]);
         assert_eq!(resolve_cache_dir(env), PathBuf::from("0spof_cache"));
+    }
+
+    #[test]
+    fn absolutize_joins_relative_and_keeps_absolute() {
+        let cwd = Path::new("/work/dir");
+        assert_eq!(
+            absolutize_against(PathBuf::from("0spof_cache"), cwd),
+            PathBuf::from("/work/dir/0spof_cache")
+        );
+        assert_eq!(
+            absolutize_against(PathBuf::from("./a/b"), cwd),
+            PathBuf::from("/work/dir/./a/b")
+        );
+        assert_eq!(
+            absolutize_against(PathBuf::from("/abs/c"), cwd),
+            PathBuf::from("/abs/c")
+        );
     }
 
     #[cfg(unix)]

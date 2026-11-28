@@ -102,3 +102,10 @@ async fn test_download_activity_requires_session_and_existing_activity() {
     let missing = authed_crawler.download_activity(424242, false).await;
     assert!(matches!(missing, Err(SpofError::Validation(_))));
 }
+
+#[test]
+fn test_default_cache_dir_is_always_absolute() {
+    // Mesmo com SPOF_CACHE_DIR relativo ou fallback `0spof_cache`, o resultado
+    // é absoluto (resolvido contra o cwd), então local_file_path também é.
+    assert!(default_cache_dir().is_absolute());
+}

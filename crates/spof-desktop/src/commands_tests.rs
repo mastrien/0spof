@@ -442,6 +442,33 @@ fn test_open_target_file_extension_allowlist_end_to_end() {
 }
 
 #[test]
+fn test_open_target_relative_path_resolved_against_cwd() {
+    let work = tempfile::tempdir().unwrap();
+    let cache = work.path().join("0spof_cache");
+    std::fs::create_dir_all(cache.join("sub")).unwrap();
+    std::fs::write(cache.join("sub/aula.pdf"), b"x").unwrap();
+    std::fs::write(work.path().join("fora.pdf"), b"x").unwrap();
+    let cwd = work.path();
+
+    // relativo ao cwd e dentro do cache: aceito
+    assert!(matches!(
+        validate_open_target_in("0spof_cache/sub/aula.pdf", &cache, cwd),
+        Ok(OpenTarget::File(_))
+    ));
+    // relativo fora do cache ou com .. continua recusado
+    assert!(validate_open_target_in("fora.pdf", &cache, cwd).is_err());
+    assert!(validate_open_target_in("0spof_cache/../fora.pdf", &cache, cwd).is_err());
+    assert!(validate_open_target_in("0spof_cache/sub/nada.pdf", &cache, cwd).is_err());
+    // com cwd errado não acha
+    assert!(validate_open_target_in(
+        "0spof_cache/sub/aula.pdf",
+        &cache,
+        std::path::Path::new("/")
+    )
+    .is_err());
+}
+
+#[test]
 fn test_tauri_conf_has_restrictive_csp() {
     let conf: serde_json::Value =
         serde_json::from_str(include_str!("../tauri.conf.json")).expect("tauri.conf.json");

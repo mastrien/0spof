@@ -227,6 +227,18 @@ pub fn validate_open_target(
     target: &str,
     cache_dir: &std::path::Path,
 ) -> Result<OpenTarget, String> {
+    let cwd = std::env::current_dir().unwrap_or_default();
+    validate_open_target_in(target, cache_dir, &cwd)
+}
+
+/// Como [`validate_open_target`], com o diretório de trabalho explícito: caminhos
+/// locais relativos (gravados por versões antigas com cache relativo) são
+/// resolvidos contra `cwd` e continuam sujeitos à contenção no cache.
+pub fn validate_open_target_in(
+    target: &str,
+    cache_dir: &std::path::Path,
+    cwd: &std::path::Path,
+) -> Result<OpenTarget, String> {
     let trimmed = target.trim();
     if trimmed.is_empty() {
         return Err("Caminho ou URL vazio".to_string());
@@ -243,7 +255,7 @@ pub fn validate_open_target(
     if has_scheme {
         return Err("Só links http(s) e arquivos do cache do 0spof podem ser abertos".to_string());
     }
-    let path = std::path::PathBuf::from(trimmed);
+    let path = spof_core::paths::absolutize_against(std::path::PathBuf::from(trimmed), cwd);
     if !path.is_absolute() {
         return Err("Caminho local precisa ser absoluto".to_string());
     }

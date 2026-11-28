@@ -17,8 +17,15 @@ pub struct SyncSummary {
     pub resources_cached: usize,
 }
 
+/// Diretório de cache SEMPRE absoluto: um valor relativo (`SPOF_CACHE_DIR`
+/// relativo ou o fallback `0spof_cache`) é resolvido contra o diretório de
+/// trabalho atual, para que `local_file_path` gravado seja absoluto.
 pub fn default_cache_dir() -> PathBuf {
-    crate::paths::resolve_cache_dir(|k| std::env::var_os(k))
+    let dir = crate::paths::resolve_cache_dir(|k| std::env::var_os(k));
+    match std::env::current_dir() {
+        Ok(cwd) => crate::paths::absolutize_against(dir, &cwd),
+        Err(_) => dir,
+    }
 }
 
 /// Orquestrador de raspagem e sincronização offline de cursos, atividades e recursos.
