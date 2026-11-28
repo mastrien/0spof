@@ -319,3 +319,23 @@ fn test_open_target_local_files_only_inside_cache() {
     );
     assert!(validate_open_target(&traversal, cache.path()).is_err());
 }
+
+#[test]
+fn test_tauri_conf_has_restrictive_csp() {
+    let conf: serde_json::Value =
+        serde_json::from_str(include_str!("../tauri.conf.json")).expect("tauri.conf.json");
+    let csp = conf["app"]["security"]["csp"]
+        .as_str()
+        .expect("csp precisa estar definida (não null)");
+    for required in [
+        "default-src 'self'",
+        "script-src 'self'",
+        "object-src 'none'",
+        "frame-src 'none'",
+        "base-uri 'none'",
+    ] {
+        assert!(csp.contains(required), "CSP sem `{required}`: {csp}");
+    }
+    assert!(!csp.contains("script-src 'self' 'unsafe-inline'"));
+    assert!(!csp.contains("unsafe-eval"));
+}
