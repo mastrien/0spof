@@ -275,13 +275,87 @@ fn test_open_target_rejects_dangerous_schemes_and_urls() {
         "https://",
         "https:///x",
         "https://a.test/ b",
-        "https://a.test/\"&calc",
         "https://a.test/\nx",
+        "https://a.test/a\tb",
+        "https://\"a.test/",
+        "https://a<b.test/",
+        "https://a`b.test/",
+        "https://a.test\u{0}/",
         "calc.exe",
         "../etc/passwd",
         "",
     ] {
         assert!(validate_open_target(bad, dir.path()).is_err(), "{bad}");
+    }
+}
+
+#[test]
+fn test_open_target_url_metachars_are_normalized_not_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let url = |t: &str| match validate_open_target(t, dir.path()) {
+        Ok(OpenTarget::Url(u)) => u,
+        other => panic!("{t}: {other:?}"),
+    };
+    // Aspas/<>/crase são percent-codificadas pelo parser; nada crú vai ao processo.
+    let u = url("https://a.test/p?q=\"x\"<y>&z=1#f\"g");
+    assert!(!u.contains(['"', '<', '>']), "{u}");
+    assert!(
+        u.contains("%22") && u.contains("%3C") && u.contains("%3E"),
+        "{u}"
+    );
+    assert!(u.contains("&z=1"));
+    // `|`, `^` e crase em URLs legítimas passam (não há shell).
+    for t in [
+        "https://moodle.test/mod/x.php?a=b|c",
+        "https://moodle.test/mod/x.php?a=b^c",
+        "https://moodle.test/a/b?x=`y`",
+    ] {
+        assert!(url(t).starts_with("https://moodle.test/"), "{t}");
+    }
+    // `\` em http é separador de caminho; não muda o host.
+    assert_eq!(url("https://a.test\\b"), "https://a.test/b");
+    assert_eq!(
+        url("https://a.test\\@evil.test/"),
+        "https://a.test/@evil.test/"
+    );
+    // Host continua obrigatório e válido.
+    for bad in [
+        "https://?x",
+        "https://#x",
+        "https://:80/",
+        "https://a b/",
+        "https://%/",
+    ] {
+        assert!(validate_open_target(bad, dir.path()).is_err(), "{bad}");
+    }
+    // O link do banner de atualização segue aceito.
+    assert!(
+        url("https://github.com/mastrien/0spof/releases/download/v1/0spof_1_x64-setup.exe")
+            .starts_with("https://github.com/")
+    );
+}
+
+#[test]
+fn test_strip_windows_verbatim_prefix() {
+    for (input, want) in [
+        (
+            r"\\?\C:\Users\a\cache\aula.pdf",
+            r"C:\Users\a\cache\aula.pdf",
+        ),
+        (r"\\?\d:\x", r"d:\x"),
+        (r"\\?\UNC\srv\share\a.pdf", r"\\srv\share\a.pdf"),
+        // já normais / formas que não devem ser tocadas
+        (r"C:\Users\a.pdf", r"C:\Users\a.pdf"),
+        (r"\\srv\share\a.pdf", r"\\srv\share\a.pdf"),
+        ("/home/u/a.pdf", "/home/u/a.pdf"),
+        (r"\\?\Volume{1234}\a.pdf", r"\\?\Volume{1234}\a.pdf"),
+        (r"\\?\C:", r"\\?\C:"),
+        (r"\\?\UNC\", r"\\?\UNC\"),
+        (r"\\.\C:\x", r"\\.\C:\x"),
+        (r"\\?\1:\x", r"\\?\1:\x"),
+        ("", ""),
+    ] {
+        assert_eq!(strip_windows_verbatim_prefix(input), want, "{input}");
     }
 }
 

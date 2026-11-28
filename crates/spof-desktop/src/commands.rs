@@ -199,25 +199,67 @@ pub fn is_safe_open_extension(file_name: &str) -> bool {
     }
 }
 
-fn is_http_url(target: &str) -> bool {
+/// Valida e normaliza uma URL http(s) com o parser `url::Url`.
+///
+/// Devolve a forma NORMALIZADA (`Url::as_str`), que é o que vai para o sistema:
+/// o parser percent-codifica `"`, `<`, `>` e espaço no caminho/consulta/fragmento
+/// (e no userinfo) e converte `\` do caminho em `/`; `host` inválido (inclusive com `"`/`<`/`>`)
+/// é recusado. Como o destino é entregue a um processo SEM shell (rundll32 /
+/// open / xdg-open recebem o argumento diretamente; o Windows não usa mais
+/// `cmd`), `| ^ \` e crases em URLs legítimas do Moodle não são perigosos e
+/// por isso não são mais recusados. Continuam recusados: controles e
+/// espaços crus (ambíguos: o parser os descartaria em silêncio), host vazio e
+/// tamanho acima de 4096.
+fn parse_http_url(target: &str) -> Option<String> {
     let lower = target.to_ascii_lowercase();
-    let rest = match lower
+    let rest = lower
         .strip_prefix("https://")
-        .or_else(|| lower.strip_prefix("http://"))
-    {
-        Some(r) => r,
-        None => return false,
-    };
-    // Host não vazio e nenhum caractere de controle/espaço/aspa/metacaractere.
+        .or_else(|| lower.strip_prefix("http://"))?;
+    // Host não vazio (`https:///x` e `https://?q` são recusados).
     let host_ok = rest
         .chars()
         .next()
-        .is_some_and(|c| !matches!(c, '/' | '?' | '#' | ':' | '@'));
-    host_ok
-        && target.len() <= 4096
-        && !target
-            .chars()
-            .any(|c| c.is_control() || c.is_whitespace() || "\"<>^|`\\".contains(c))
+        .is_some_and(|c| !matches!(c, '/' | '\\' | '?' | '#' | ':' | '@'));
+    if !host_ok
+        || target.len() > 4096
+        || target.chars().any(|c| c.is_control() || c.is_whitespace())
+    {
+        return None;
+    }
+    let url = url::Url::parse(target).ok()?;
+    if !matches!(url.scheme(), "http" | "https") || url.host_str().is_none_or(str::is_empty) {
+        return None;
+    }
+    // O parser aceita `"` e crase no host (não são "forbidden host code points"):
+    // exige host só com letras/dígitos e `-._:[]` (IDN já vem em punycode) e
+    // garante que nada cru perigoso sobrou na forma normalizada.
+    let host_clean = url.host_str().is_some_and(|h| {
+        h.chars()
+            .all(|c| c.is_ascii_alphanumeric() || "-._:[]".contains(c))
+    });
+    let out: String = url.into();
+    if !host_clean || out.contains(['"', '<', '>']) || out.chars().any(|c| c.is_whitespace()) {
+        return None;
+    }
+    Some(out)
+}
+
+/// Remove o prefixo de caminho estendido do Windows que `canonicalize()` produz
+/// (`\\?\C:\x` -> `C:\x`, `\\?\UNC\srv\share\x` -> `\\srv\share\x`), que
+/// o `rundll32 url.dll,FileProtocolHandler` não entende. Função pura: qualquer
+/// outra forma (inclusive `\\?\Volume{..}`, `\\.\`, caminhos POSIX) volta intacta.
+pub fn strip_windows_verbatim_prefix(path: &str) -> String {
+    if let Some(rest) = path.strip_prefix(r"\\?\UNC\") {
+        if !rest.is_empty() {
+            return format!(r"\\{rest}");
+        }
+    } else if let Some(rest) = path.strip_prefix(r"\\?\") {
+        let b = rest.as_bytes();
+        if b.len() >= 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && b[2] == b'\\' {
+            return rest.to_string();
+        }
+    }
+    path.to_string()
 }
 
 /// Aceita só URL http(s) ou arquivo local dentro de `cache_dir` (canônico, existente,
@@ -243,8 +285,8 @@ pub fn validate_open_target_in(
     if trimmed.is_empty() {
         return Err("Caminho ou URL vazio".to_string());
     }
-    if is_http_url(trimmed) {
-        return Ok(OpenTarget::Url(trimmed.to_string()));
+    if let Some(url) = parse_http_url(trimmed) {
+        return Ok(OpenTarget::Url(url));
     }
     // Esquema desconhecido (javascript:, data:, file:, ftp:, ...) não é caminho local.
     let has_scheme = trimmed.split_once(':').is_some_and(|(s, _)| {
@@ -287,6 +329,11 @@ pub fn handle_open_target(target: &str) -> Result<(), String> {
     let validated = validate_open_target(target, &spof_core::crawler::default_cache_dir())?;
     let arg = match &validated {
         OpenTarget::Url(u) => std::ffi::OsString::from(u),
+        #[cfg(target_os = "windows")]
+        OpenTarget::File(p) => {
+            std::ffi::OsString::from(strip_windows_verbatim_prefix(&p.to_string_lossy()))
+        }
+        #[cfg(not(target_os = "windows"))]
         OpenTarget::File(p) => p.as_os_str().to_owned(),
     };
     #[cfg(target_os = "windows")]
