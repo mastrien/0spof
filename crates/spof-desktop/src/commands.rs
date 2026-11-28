@@ -165,12 +165,39 @@ pub enum OpenTarget {
     File(std::path::PathBuf),
 }
 
-/// Extensões que o sistema executaria ao "abrir": nunca partem do app.
-const BLOCKED_EXTENSIONS: &[&str] = &[
-    "exe", "com", "bat", "cmd", "msi", "msp", "scr", "pif", "lnk", "url", "ps1", "psm1", "vbs",
-    "vbe", "js", "jse", "wsf", "wsh", "hta", "cpl", "reg", "dll", "jar", "sh", "bash", "command",
-    "app", "desktop", "appimage", "run", "deb", "rpm", "dmg", "pkg",
+/// Extensões de arquivos baixados que podem ser abertas pelo sistema (ALLOWLIST).
+/// Tudo o que não está aqui (scripts, executáveis, HTML/SVG, formatos com macro,
+/// atalhos, instaladores, extensão ausente...) é recusado.
+const ALLOWED_EXTENSIONS: &[&str] = &[
+    // documentos
+    "pdf", "txt", "md", "csv", "rtf", "odt", "ods", "odp", "doc", "docx", "xls", "xlsx", "ppt",
+    "pptx", // imagens raster
+    "png", "jpg", "jpeg", "gif", "webp", "bmp", "tif", "tiff", "avif", // áudio/vídeo
+    "mp3", "m4a", "wav", "ogg", "oga", "flac", "aac", "mp4", "m4v", "webm", "mov", "ogv",
+    // compactados
+    "zip",
 ];
+
+/// Decide se o NOME de arquivo (sem diretório) tem extensão segura para abrir.
+///
+/// Compara em caixa baixa a última extensão contra [`ALLOWED_EXTENSIONS`].
+/// Recusa extensão ausente, nome terminado em espaço/ponto (o Windows os
+/// descarta e executaria `a.exe.`), `:` (stream alternativo `a.pdf:stream`) e
+/// caracteres de controle. Extensão dupla (`a.pdf.exe`) cai na última extensão.
+pub fn is_safe_open_extension(file_name: &str) -> bool {
+    if file_name.ends_with([' ', '.']) || file_name.contains(':') {
+        return false;
+    }
+    if file_name.chars().any(|c| c.is_control()) {
+        return false;
+    }
+    match file_name.rsplit_once('.') {
+        Some((stem, ext)) if !stem.is_empty() => {
+            ALLOWED_EXTENSIONS.contains(&ext.to_ascii_lowercase().as_str())
+        }
+        _ => false,
+    }
+}
 
 fn is_http_url(target: &str) -> bool {
     let lower = target.to_ascii_lowercase();
@@ -194,7 +221,7 @@ fn is_http_url(target: &str) -> bool {
 }
 
 /// Aceita só URL http(s) ou arquivo local dentro de `cache_dir` (canônico, existente,
-/// regular e fora das extensões executáveis). Qualquer outra coisa (file://,
+/// regular e com extensão da allowlist). Qualquer outra coisa (file://,
 /// javascript:, data:, caminhos fora do cache, `..`, etc.) é recusada.
 pub fn validate_open_target(
     target: &str,
@@ -232,11 +259,13 @@ pub fn validate_open_target(
     if !canonical.is_file() {
         return Err("O destino não é um arquivo".to_string());
     }
-    let ext = canonical
-        .extension()
-        .map(|e| e.to_string_lossy().to_ascii_lowercase())
-        .unwrap_or_default();
-    if BLOCKED_EXTENSIONS.contains(&ext.as_str()) {
+    let name_ok = |p: &std::path::Path| {
+        p.file_name()
+            .and_then(|n| n.to_str())
+            .is_some_and(is_safe_open_extension)
+    };
+    // O nome pedido (antes de seguir symlinks) e o canônico precisam ser seguros.
+    if !name_ok(&path) || !name_ok(&canonical) {
         return Err("Tipo de arquivo não permitido para abertura".to_string());
     }
     Ok(OpenTarget::File(canonical))

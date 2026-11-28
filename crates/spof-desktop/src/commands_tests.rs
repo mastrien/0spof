@@ -321,6 +321,127 @@ fn test_open_target_local_files_only_inside_cache() {
 }
 
 #[test]
+fn test_open_extension_allowlist() {
+    for ok in [
+        "a.pdf",
+        "A.PDF",
+        "x.png",
+        "x.JPG",
+        "x.jpeg",
+        "x.gif",
+        "x.webp",
+        "x.bmp",
+        "n.txt",
+        "n.csv",
+        "n.md",
+        "o.doc",
+        "o.docx",
+        "o.xls",
+        "o.xlsx",
+        "o.ppt",
+        "o.pptx",
+        "o.odt",
+        "o.ods",
+        "o.odp",
+        "z.zip",
+        "a.mp3",
+        "a.mp4",
+        "a.m4a",
+        "a.wav",
+        "a.webm",
+        "a.ogg",
+        "a.exe.pdf",
+        "a b.pdf",
+    ] {
+        assert!(is_safe_open_extension(ok), "{ok}");
+    }
+    for bad in [
+        "a.exe",
+        "a.scf",
+        "a.chm",
+        "a.jnlp",
+        "a.application",
+        "a.gadget",
+        "a.msc",
+        "a.wsc",
+        "a.ps1xml",
+        "a.py",
+        "a.pl",
+        "a.webloc",
+        "a.terminal",
+        "a.html",
+        "a.htm",
+        "a.xhtml",
+        "a.svg",
+        "a.mht",
+        "a.docm",
+        "a.xlsm",
+        "a.pptm",
+        "a.bat",
+        "a.lnk",
+        "a.url",
+        "a.sh",
+        "a.jar",
+        "a.hta",
+        "a.EXE",
+        "a.Html",
+        // ausente / só ponto
+        "a",
+        "README",
+        ".pdf",
+        ".",
+        "",
+        // espaço/ponto final (Windows os descarta)
+        "a.exe ",
+        "a.exe.",
+        "a.pdf.",
+        "a.pdf ",
+        "a.exe. .",
+        // ADS e extensão dupla
+        "a.pdf:stream",
+        "a.exe:x.pdf",
+        "a.pdf:$DATA",
+        "a.pdf.exe",
+        "a.pdf.html",
+        "a.pdf\0.exe",
+        "a.pdf\n.exe",
+    ] {
+        assert!(!is_safe_open_extension(bad), "{bad:?}");
+    }
+}
+
+#[test]
+fn test_open_target_file_extension_allowlist_end_to_end() {
+    let cache = tempfile::tempdir().unwrap();
+    for (name, ok) in [
+        ("a.pdf", true),
+        ("a.PNG", true),
+        ("a.html", false),
+        ("a.svg", false),
+        ("a.scf", false),
+        ("a.docm", false),
+        ("semext", false),
+        ("a.pdf.exe", false),
+    ] {
+        let f = cache.path().join(name);
+        std::fs::write(&f, b"x").unwrap();
+        let r = validate_open_target(f.to_str().unwrap(), cache.path());
+        assert_eq!(r.is_ok(), ok, "{name}: {r:?}");
+    }
+    // symlink com nome seguro apontando para extensão insegura
+    #[cfg(unix)]
+    {
+        let target = cache.path().join("real.html");
+        std::os::unix::fs::symlink(&target, cache.path().join("link.pdf")).unwrap();
+        let r = validate_open_target(
+            cache.path().join("link.pdf").to_str().unwrap(),
+            cache.path(),
+        );
+        assert!(r.is_err(), "{r:?}");
+    }
+}
+
+#[test]
 fn test_tauri_conf_has_restrictive_csp() {
     let conf: serde_json::Value =
         serde_json::from_str(include_str!("../tauri.conf.json")).expect("tauri.conf.json");
