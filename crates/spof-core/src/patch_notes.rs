@@ -299,19 +299,26 @@ pub fn history(current: &str) -> Vec<PatchNote> {
     }
 }
 
-/// Marca a versão atual como vista, sem nunca regredir o marcador.
+/// Marca a versão atual como vista, sem nunca regredir o marcador. Leitura, comparação e
+/// gravação acontecem numa única transação imediata, então duas instâncias de versões
+/// diferentes sobre o mesmo banco não se atropelam.
 pub fn mark_seen(db: &Database, current: &str) -> Result<(), String> {
+    mark_seen_with_hook(db, current, || {})
+}
+
+/// Como `mark_seen`; `between` roda depois de ler o marcador e antes de gravar (só os testes
+/// usam, para forçar a intercalação de duas instâncias).
+fn mark_seen_with_hook(db: &Database, current: &str, between: impl FnOnce()) -> Result<(), String> {
     let cur = Version::parse(current).ok_or_else(|| format!("versão inválida: {current}"))?;
-    let stored = db.meta_get(LAST_SEEN_KEY).map_err(|e| e.to_string())?;
-    if stored
-        .as_deref()
-        .and_then(Version::parse)
-        .is_some_and(|s| s >= cur)
-    {
-        return Ok(());
-    }
-    db.meta_set(LAST_SEEN_KEY, current)
-        .map_err(|e| e.to_string())
+    db.meta_update(LAST_SEEN_KEY, |stored| {
+        between();
+        match stored.and_then(Version::parse) {
+            Some(s) if s >= cur => None,
+            _ => Some(current.to_string()),
+        }
+    })
+    .map(|_| ())
+    .map_err(|e| e.to_string())
 }
 
 #[cfg(test)]

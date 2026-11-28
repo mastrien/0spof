@@ -207,6 +207,53 @@ fn mark_seen_nao_regride_e_rejeita_invalida() {
     assert!(!s.should_open);
 }
 
+#[test]
+fn mark_seen_concorrente_nunca_regride() {
+    use std::sync::mpsc;
+    use std::time::Duration;
+    let dir = tempfile::TempDir::new().unwrap();
+    let path = dir.path().join("spof.db");
+    let a = Database::open(&path).unwrap();
+    let b = Database::open(&path).unwrap();
+    let (tx, rx) = mpsc::channel::<()>();
+    std::thread::scope(|s| {
+        // Instância antiga (0.6.0): depois de ler, espera a nova (0.7.0) terminar. Com a
+        // transação imediata a nova fica bloqueada e a espera expira; sem ela, a antiga
+        // gravaria por cima.
+        let a = &a;
+        let b = &b;
+        let old = s.spawn(move || {
+            mark_seen_with_hook(a, "0.6.0", || {
+                let _ = rx.recv_timeout(Duration::from_millis(400));
+            })
+        });
+        std::thread::sleep(Duration::from_millis(100));
+        let new = s.spawn(move || {
+            let r = mark_seen(b, "0.7.0");
+            let _ = tx.send(());
+            r
+        });
+        old.join().unwrap().unwrap();
+        new.join().unwrap().unwrap();
+    });
+    assert_eq!(
+        a.meta_get(LAST_SEEN_KEY).unwrap().as_deref(),
+        Some("0.7.0"),
+        "o marcador regrediu"
+    );
+}
+
+#[test]
+fn mark_seen_sequencial_entre_conexoes_fica_na_maior() {
+    let dir = tempfile::TempDir::new().unwrap();
+    let path = dir.path().join("spof.db");
+    let a = Database::open(&path).unwrap();
+    let b = Database::open(&path).unwrap();
+    mark_seen(&b, "0.7.0").unwrap();
+    mark_seen(&a, "0.6.0").unwrap();
+    assert_eq!(a.meta_get(LAST_SEEN_KEY).unwrap().as_deref(), Some("0.7.0"));
+}
+
 // ---- guarda de release e conteúdo do JSON
 
 #[test]
@@ -250,6 +297,12 @@ fn fold_ignora_caixa_e_acentos() {
 
 #[test]
 fn ordem_de_prerelease_segue_o_semver() {
+    // Mesmo prefixo: quem tem mais campos é maior.
+    assert_eq!(
+        compare_versions("0.6.0-rc.1.1", "0.6.0-rc.1"),
+        Some(Greater)
+    );
+    assert_eq!(compare_versions("0.6.0-rc.1", "0.6.0-rc.1.1"), Some(Less));
     assert_eq!(compare_versions("0.6.0", "0.6.0-rc.1"), Some(Greater));
     assert_eq!(compare_versions("0.6.0-rc.1", "0.6.0"), Some(Less));
     assert_eq!(compare_versions("0.6.0-rc.2", "0.6.0-rc.1"), Some(Greater));
