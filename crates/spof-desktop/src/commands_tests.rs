@@ -489,6 +489,8 @@ fn test_open_target_file_extension_allowlist_end_to_end() {
     let cache = tempfile::tempdir().unwrap();
     for (name, ok) in [
         ("a.pdf", true),
+        ("a.mkv", true),
+        ("a.htm", false),
         ("a.PNG", true),
         ("a.html", false),
         ("a.svg", false),
@@ -502,16 +504,27 @@ fn test_open_target_file_extension_allowlist_end_to_end() {
         let r = validate_open_target(f.to_str().unwrap(), cache.path());
         assert_eq!(r.is_ok(), ok, "{name}: {r:?}");
     }
-    // symlink com nome seguro apontando para extensão insegura
+    // Diretório com nome de extensão permitida: não é arquivo (recusado por is_file).
+    let dir_pdf = cache.path().join("x.pdf");
+    std::fs::create_dir(&dir_pdf).unwrap();
+    let r = validate_open_target(dir_pdf.to_str().unwrap(), cache.path());
+    assert_eq!(r, Err("O destino não é um arquivo".to_string()));
+    // symlink com nome seguro apontando para extensão insegura. O alvo EXISTE
+    // (gravado antes do link), então a recusa vem da allowlist e não de
+    // "Arquivo não encontrado".
     #[cfg(unix)]
     {
         let target = cache.path().join("real.html");
+        std::fs::write(&target, b"<p>x</p>").unwrap();
         std::os::unix::fs::symlink(&target, cache.path().join("link.pdf")).unwrap();
         let r = validate_open_target(
             cache.path().join("link.pdf").to_str().unwrap(),
             cache.path(),
         );
-        assert!(r.is_err(), "{r:?}");
+        assert_eq!(
+            r,
+            Err("Tipo de arquivo não permitido para abertura".to_string())
+        );
     }
 }
 

@@ -173,7 +173,7 @@ const ALLOWED_EXTENSIONS: &[&str] = &[
     "pdf", "txt", "md", "csv", "rtf", "odt", "ods", "odp", "doc", "docx", "xls", "xlsx", "ppt",
     "pptx", // imagens raster
     "png", "jpg", "jpeg", "gif", "webp", "bmp", "tif", "tiff", "avif", // áudio/vídeo
-    "mp3", "m4a", "wav", "ogg", "oga", "flac", "aac", "mp4", "m4v", "webm", "mov", "ogv",
+    "mp3", "m4a", "wav", "ogg", "oga", "flac", "aac", "mp4", "m4v", "webm", "mov", "ogv", "mkv",
     // compactados
     "zip",
 ];

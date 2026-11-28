@@ -21,10 +21,19 @@ pub struct SyncSummary {
 /// relativo ou o fallback `0spof_cache`) é resolvido contra o diretório de
 /// trabalho atual, para que `local_file_path` gravado seja absoluto.
 pub fn default_cache_dir() -> PathBuf {
-    let dir = crate::paths::resolve_cache_dir(|k| std::env::var_os(k));
-    match std::env::current_dir() {
-        Ok(cwd) => crate::paths::absolutize_against(dir, &cwd),
-        Err(_) => dir,
+    cache_dir_from_env(|k| std::env::var_os(k), std::env::current_dir().ok())
+}
+
+/// Núcleo puro de [`default_cache_dir`]: recebe o ambiente e o cwd.
+/// Sem cwd (falha ao obtê-lo) devolve o valor como veio.
+pub(crate) fn cache_dir_from_env(
+    env: impl Fn(&str) -> Option<std::ffi::OsString>,
+    cwd: Option<PathBuf>,
+) -> PathBuf {
+    let dir = crate::paths::resolve_cache_dir(env);
+    match cwd {
+        Some(cwd) => crate::paths::absolutize_against(dir, &cwd),
+        None => dir,
     }
 }
 
