@@ -39,3 +39,19 @@ impl Database {
         Ok(())
     }
 }
+
+impl Database {
+    /// Há algum dado do usuário neste banco (disciplina, atividade ou item na fila)?
+    /// Usado para distinguir instalação nova de atualização de quem já usava o app.
+    pub fn has_user_data(&self) -> Result<bool> {
+        let conn = self.conn.lock().unwrap();
+        let any: bool = conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM courses)
+                 OR EXISTS(SELECT 1 FROM activities)
+                 OR EXISTS(SELECT 1 FROM outbox_items)",
+            [],
+            |r| r.get(0),
+        )?;
+        Ok(any)
+    }
+}

@@ -2582,5 +2582,136 @@ if (btnCheckUpdates) {
   });
 }
 
+// ---------------------------------------------------------------------------
+// Novidades da versão (patch notes). A decisão de abrir vem do backend (spof-core).
+// ---------------------------------------------------------------------------
+const patchNotesModal = document.getElementById("patch-notes-modal");
+const patchNotesBody = document.getElementById("patch-notes-body");
+const btnWhatsNew = document.getElementById("btn-whats-new");
+const whatsNewDot = document.getElementById("whats-new-dot");
+const PATCH_KIND_ORDER = [
+  ["novo", "Novo", "info"],
+  ["melhoria", "Melhoria", "ok"],
+  ["correcao", "Correção", "warn"],
+];
+let patchNotesReturnFocus = null;
+
+function patchNoteHtml(note, compact = false) {
+  const dateText = note.date ? formatPatchDate(note.date) : "";
+  const groups = PATCH_KIND_ORDER.map(([kind, label, tone]) => {
+    const items = (note.highlights || []).filter((h) => h.kind === kind);
+    if (!items.length) return "";
+    return `<div class="patch-group"><span class="chip ${tone}">${escapeHtml(label)}</span><ul>${items
+      .map((h) => `<li>${escapeHtml(h.text)}</li>`)
+      .join("")}</ul></div>`;
+  }).join("");
+  if (compact) return `<section class="patch-version">${groups}</section>`;
+  return `<section class="patch-version"><p class="patch-version-meta">Versão ${escapeHtml(note.version)}${
+    dateText ? " · " + escapeHtml(dateText) : ""
+  }</p><h3>${escapeHtml(note.title)}</h3>${groups}</section>`;
+}
+
+function formatPatchDate(iso) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso || "");
+  return m ? `${m[3]}/${m[2]}/${m[1]}` : String(iso || "");
+}
+
+function setWhatsNewDot(visible) {
+  if (whatsNewDot) whatsNewDot.hidden = !visible;
+}
+
+async function renderPatchNotes(state) {
+  const featured = state.featured || [];
+  const title = document.getElementById("patch-notes-title");
+  const version = featured[0] ? featured[0].version : state.current_version;
+  title.textContent = `Novidades da versão ${version}`;
+  let html = featured.length
+    ? featured.map((n) => patchNoteHtml(n)).join("")
+    : `<p class="section-description">Sem notas para esta versão.</p>`;
+  let older = [];
+  try {
+    const shown = new Set(featured.map((n) => n.version));
+    older = (await invoke("get_patch_notes_history")).filter((n) => !shown.has(n.version));
+  } catch (_) {}
+  if (older.length) {
+    html += `<div class="patch-history"><p class="patch-history-title">Versões anteriores</p>${older
+      .map(
+        (n) =>
+          `<details><summary>Versão ${escapeHtml(n.version)} — ${escapeHtml(n.title)}${
+            n.date ? " · " + escapeHtml(formatPatchDate(n.date)) : ""
+          }</summary>${patchNoteHtml(n, true)}</details>`
+      )
+      .join("")}</div>`;
+  }
+  patchNotesBody.innerHTML = html;
+}
+
+async function openPatchNotes(state, opener) {
+  if (!patchNotesModal || !patchNotesModal.classList.contains("hidden")) return;
+  patchNotesReturnFocus = opener || btnWhatsNew || null;
+  await renderPatchNotes(state);
+  patchNotesModal.classList.remove("hidden");
+  document.getElementById("btn-patch-notes-ok").focus();
+}
+
+async function closePatchNotes() {
+  if (!patchNotesModal || patchNotesModal.classList.contains("hidden")) return;
+  patchNotesModal.classList.add("hidden");
+  setWhatsNewDot(false);
+  const target = patchNotesReturnFocus;
+  patchNotesReturnFocus = null;
+  if (target && typeof target.focus === "function") target.focus();
+  try {
+    await invoke("mark_patch_notes_seen");
+  } catch (err) {
+    console.warn("Não foi possível registrar as novidades como vistas:", err);
+  }
+}
+
+async function initPatchNotes() {
+  if (!patchNotesModal) return;
+  patchNotesModal.addEventListener("mousedown", (e) => {
+    if (e.target === patchNotesModal) closePatchNotes();
+  });
+  document.getElementById("btn-close-patch-notes").addEventListener("click", closePatchNotes);
+  document.getElementById("btn-patch-notes-ok").addEventListener("click", closePatchNotes);
+  document.addEventListener("keydown", (e) => {
+    if (patchNotesModal.classList.contains("hidden")) return;
+    if (e.key === "Escape") {
+      e.preventDefault();
+      closePatchNotes();
+    } else if (e.key === "Tab") {
+      const focusable = patchNotesModal.querySelectorAll("button, summary, [href], [tabindex]:not([tabindex='-1'])");
+      if (!focusable.length) return;
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (e.shiftKey && document.activeElement === first) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && document.activeElement === last) {
+        e.preventDefault();
+        first.focus();
+      }
+    }
+  });
+  if (btnWhatsNew) {
+    btnWhatsNew.addEventListener("click", async () => {
+      try {
+        await openPatchNotes(await invoke("get_patch_notes_state"), btnWhatsNew);
+      } catch (err) {
+        console.warn("Novidades indisponíveis:", err);
+      }
+    });
+  }
+  try {
+    const state = await invoke("get_patch_notes_state");
+    setWhatsNewDot(!!state.has_unseen);
+    if (state.should_open) await openPatchNotes(state, btnWhatsNew);
+  } catch (err) {
+    console.warn("Novidades indisponíveis:", err);
+  }
+}
+
 loadAppVersion();
 checkForUpdates({ silent: true });
+initPatchNotes();

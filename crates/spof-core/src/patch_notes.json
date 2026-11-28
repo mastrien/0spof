@@ -1,0 +1,64 @@
+[
+  {
+    "version": "0.6.0",
+    "date": "2026-11-28",
+    "title": "Painel de novidades",
+    "highlights": [
+      {
+        "kind": "novo",
+        "text": "Painel de novidades: sempre que o app muda de versão, ele abre sozinho e mostra o que mudou."
+      },
+      {
+        "kind": "novo",
+        "text": "O botão \"Novidades\", no fim da barra lateral (acima do cartão de sessão), reabre as notas da versão atual e de versões anteriores quando você quiser."
+      },
+      {
+        "kind": "melhoria",
+        "text": "Uma bolinha no botão \"Novidades\" avisa quando há notas que você ainda não viu. Ela some ao fechar o painel."
+      },
+      {
+        "kind": "melhoria",
+        "text": "Em instalações novas o painel não abre: ele só aparece depois de uma atualização."
+      }
+    ]
+  },
+  {
+    "version": "0.5.0",
+    "date": "2026-11-28",
+    "title": "Redesign e mais controle sobre seus dados",
+    "highlights": [
+      {
+        "kind": "novo",
+        "text": "Nova interface no desktop e no celular, com a mesma identidade visual nos dois aparelhos."
+      },
+      {
+        "kind": "novo",
+        "text": "Busca global no desktop (atalho Ctrl K) por disciplinas, atividades e recursos já salvos neste aparelho."
+      },
+      {
+        "kind": "novo",
+        "text": "Resumo da última sincronização: mostra o que apareceu de novo ou mudou desde a sincronização anterior."
+      },
+      {
+        "kind": "novo",
+        "text": "Escolha de arquivo pelo seletor do sistema e suporte a arrastar e soltar na fila de entregas."
+      },
+      {
+        "kind": "novo",
+        "text": "Captura automática da sessão do Moodle no Linux e no macOS, sem precisar copiar o cookie à mão."
+      },
+      {
+        "kind": "melhoria",
+        "text": "Histórico da fila de entregas com horários e a folga em relação ao prazo de cada atividade."
+      },
+      {
+        "kind": "melhoria",
+        "text": "O registro local de cada arquivo inclui um carimbo de tempo de terceiros. A assinatura desse carimbo não é verificada pelo app, então o registro é apenas um indício, não uma prova."
+      },
+      {
+        "kind": "melhoria",
+        "text": "No Linux, o banco de dados e o cache passam a ficar nas pastas padrão XDG."
+      }
+    ]
+  }
+]

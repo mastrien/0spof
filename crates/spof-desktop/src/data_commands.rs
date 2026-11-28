@@ -1,5 +1,6 @@
 use crate::commands::AppState;
 use crate::dto::{CourseExportPreviewDto, ImportSummaryDto, SessionInfoDto, UpdateInfoDto};
+use spof_core::storage::Database;
 use spof_core::CourseExportSelection;
 use std::path::PathBuf;
 
@@ -58,6 +59,17 @@ pub fn handle_import_package_bytes(
 
 pub fn handle_get_app_version() -> String {
     format!("v{}", env!("CARGO_PKG_VERSION"))
+}
+
+pub fn handle_get_patch_notes_state(
+    state: &crate::commands::AppState,
+) -> Result<spof_core::patch_notes::PatchNotesStateDto, String> {
+    let has_session = state.session.lock().unwrap().is_some();
+    spof_core::patch_notes::state(&state.db, env!("CARGO_PKG_VERSION"), has_session)
+}
+
+pub fn handle_mark_patch_notes_seen(database: &Database) -> Result<(), String> {
+    spof_core::patch_notes::mark_seen(database, env!("CARGO_PKG_VERSION"))
 }
 
 pub async fn handle_check_for_updates() -> Result<UpdateInfoDto, String> {
