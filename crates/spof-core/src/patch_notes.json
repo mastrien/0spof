@@ -1,5 +1,16 @@
 [
   {
+    "version": "0.6.1",
+    "date": "2026-11-30",
+    "title": "Ícone oficial de volta na barra lateral do desktop",
+    "highlights": [
+      {
+        "kind": "correcao",
+        "text": "Restaura o ícone oficial do 0spof na barra lateral da interface desktop, que havia sido substituído por um ícone genérico na versão 0.6.0."
+      }
+    ]
+  },
+  {
     "version": "0.6.0",
     "date": "2026-11-28",
     "title": "Novas telas, painel de novidades e mais segurança",
