@@ -574,3 +574,44 @@ fn test_tauri_conf_has_restrictive_csp() {
     assert!(!csp.contains("script-src 'self' 'unsafe-inline'"));
     assert!(!csp.contains("unsafe-eval"));
 }
+
+#[test]
+fn test_desktop_ui_uses_official_logo_asset() {
+    let logo_svg = include_str!("../ui/logo.svg");
+    assert!(logo_svg.contains("<svg"), "logo.svg precisa conter um SVG");
+
+    let html = include_str!("../ui/index.html");
+    assert!(
+        html.contains(r#"<link rel="icon" type="image/svg+xml" href="logo.svg">"#),
+        "favicon deve apontar para logo.svg"
+    );
+
+    let brand_start = html
+        .find(r#"<div class="brand">"#)
+        .expect("bloco .brand ausente no index.html");
+    let brand_end = html[brand_start..]
+        .find("<button")
+        .expect("fechamento de .brand antes do botão ausente");
+    let brand = &html[brand_start..brand_start + brand_end];
+    assert!(
+        brand.contains(r#"<img src="logo.svg""#) && brand.contains(r#"class="logo-mark""#),
+        "sidebar .brand deve renderizar <img src=\"logo.svg\" class=\"logo-mark\">"
+    );
+    assert!(
+        !brand.contains(r#"<span class="logo-mark""#),
+        "sidebar .brand não deve usar <span class=\"logo-mark\"> genérico"
+    );
+
+    let css = include_str!("../ui/style.css");
+    let rule_start = css
+        .find(".logo-mark {")
+        .expect("regra .logo-mark ausente no style.css");
+    let rule_end = css[rule_start..]
+        .find('}')
+        .expect("fechamento de .logo-mark ausente no style.css");
+    let logo_rule = &css[rule_start..rule_start + rule_end];
+    assert!(
+        !logo_rule.contains("background: var(--action)"),
+        ".logo-mark não deve pintar fundo azul atrás da borda transparente de logo.svg"
+    );
+}
