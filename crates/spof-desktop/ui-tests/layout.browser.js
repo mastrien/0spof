@@ -7,6 +7,7 @@ const UI = process.argv[2] ? path.resolve(process.argv[2]) : path.join(__dirname
 const SHOTS = process.env.SHOTS;
 const wide = '<table border="1"><tr>' + Array.from({length:30},(_,i)=>`<th>Coluna ${i} com título comprido</th>`).join('') + '</tr><tr>' + Array.from({length:30},(_,i)=>`<td>valor ${i} bastante longo</td>`).join('') + '</tr></table>';
 const summary = `<p>Resumo <b>da seção</b> com <a href="https://moodle.test/x">link</a></p>
+<p><a href="https://moodle.test/apostila.pdf"><img class="icon" src="https://moodle.test/theme/image.php/boost/core/1/f/pdf" alt="PDF"> Apostila.pdf</a></p>
 <ul><li>Item um</li><li>Item dois</li></ul>
 <p><img src="https://moodle.test/big.png" width="3000" height="1200" style="width:3000px;height:1200px" alt="grande"></p>
 ${wide}
@@ -21,6 +22,9 @@ const sections = [{id:1,name:'Semana 1',summary,activities:[{id:10,title:'Ativid
     await page.route('https://moodle.test/big.png', async r => {
       const buf = Buffer.from(await page.evaluate(()=>{const c=document.createElement('canvas');c.width=3000;c.height=1200;const x=c.getContext('2d');x.fillStyle='#3a7';x.fillRect(0,0,3000,1200);x.fillStyle='#fff';x.font='200px sans-serif';x.fillText('3000px',100,600);return c.toDataURL('image/png').split(',')[1]}),'base64');
       r.fulfill({status:200,contentType:'image/png',body:buf});
+    });
+    await page.route('https://moodle.test/theme/image.php/**', async r => {
+      r.fulfill({status:200,contentType:'image/svg+xml',body:'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect width="24" height="24" fill="#c2410c"/></svg>'});
     });
     await page.addInitScript((sections)=>{
       window.__TAURI__ = {core:{invoke: async (cmd)=>{
@@ -49,7 +53,8 @@ const sections = [{id:1,name:'Semana 1',summary,activities:[{id:10,title:'Ativid
       });
       // any element in the page extending beyond viewport
       let beyond=0; document.querySelectorAll('.course-sections-content *').forEach(e=>{let a=e.parentElement,cl=false;while(a&&a.id!=='course-sections-list'){if(getComputedStyle(a).overflowX!=='visible'){cl=true;break}a=a.parentElement} if(!cl&&e.getBoundingClientRect().right>innerWidth+1)beyond++;});
-      return {pageHScroll:Math.max(de.scrollWidth-innerWidth,0), anyScrollerOverflow:Math.max(...hs), overContainer:over.length, over:over.slice(0,5), beyondViewport:beyond, scrollables:[...document.querySelectorAll('.section-summary table, .section-summary pre')].map(e=>e.tagName+':'+e.scrollWidth+'>'+e.clientWidth), imgLoaded:[...document.images].filter(i=>i.src.includes('big.png')).map(i=>i.naturalWidth)};
+      const oversizedIcons = [...document.querySelectorAll('img[src*="/theme/image.php"]')].filter(i => { const r = i.getBoundingClientRect(); return r.width > 24 || r.height > 24 || r.width === 0; }).length;
+      return {pageHScroll:Math.max(de.scrollWidth-innerWidth,0), anyScrollerOverflow:Math.max(...hs), overContainer:over.length, over:over.slice(0,5), beyondViewport:beyond, oversizedIcons, scrollables:[...document.querySelectorAll('.section-summary table, .section-summary pre')].map(e=>e.tagName+':'+e.scrollWidth+'>'+e.clientWidth), imgLoaded:[...document.images].filter(i=>i.src.includes('big.png')).map(i=>i.naturalWidth)};
     });
     m.width=w; m.errs=errs; results.push(m);
     if (SHOTS) await page.screenshot({path:`${SHOTS}/${LABEL}-${w}.png`});
@@ -57,7 +62,7 @@ const sections = [{id:1,name:'Semana 1',summary,activities:[{id:10,title:'Ativid
   }
   console.log(JSON.stringify(results,null,1));
   await browser.close();
-  const bad = results.some(r=>r.pageHScroll||r.anyScrollerOverflow||r.overContainer||r.beyondViewport||r.errs.length);
+  const bad = results.some(r=>r.pageHScroll||r.anyScrollerOverflow||r.overContainer||r.beyondViewport||r.oversizedIcons||r.errs.length);
   console.log(bad ? 'LAYOUT: FALHOU' : 'LAYOUT: ok');
   process.exit(bad?1:0);
 })();

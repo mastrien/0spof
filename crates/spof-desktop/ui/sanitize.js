@@ -113,6 +113,29 @@
     return /^\d{1,5}$/.test(s) && Number(s) <= max ? s : null;
   }
 
+  function stylePxDim(styleValue, propName, max) {
+    var out = null;
+    String(styleValue || "").split(";").forEach(function (decl) {
+      var i = decl.indexOf(":");
+      if (i < 0) return;
+      var prop = decl.slice(0, i).trim().toLowerCase();
+      var val = decl.slice(i + 1).trim().toLowerCase();
+      if (prop !== propName) return;
+      var m = /^(\d{1,5})(?:\.\d+)?px$/.exec(val);
+      if (m && Number(m[1]) >= 1 && Number(m[1]) <= max) out = String(Number(m[1]));
+    });
+    return out;
+  }
+
+  function isMoodleIconImg(el, safeSrc) {
+    var cls = el.hasAttribute("class") ? el.getAttribute("class") : "";
+    if (/\b(?:icon|iconlarge|iconsmall|activityicon|modicon|fp-icon)\b/i.test(cls || "")) {
+      return true;
+    }
+    var src = String(safeSrc || "");
+    return /\/theme\/image\.php(?:[/?]|$)/i.test(src) || /\/pix\/(?:f|i|t|e|g|m|u)\//i.test(src);
+  }
+
   function attrsFor(tag, el) {
     var out = "";
     function add(name, val) {
@@ -139,8 +162,18 @@
     } else if (tag === "img") {
       add("src", el._safeSrc);
       add("alt", get("alt") || "");
-      var w = digits(get("width"), 20000);
-      var h = digits(get("height"), 20000);
+      var w = digits(get("width"), 20000) || stylePxDim(st, "width", 20000);
+      var h = digits(get("height"), 20000) || stylePxDim(st, "height", 20000);
+      if (isMoodleIconImg(el, el._safeSrc)) {
+        if (!w && !h) {
+          w = "20";
+          h = "20";
+        } else if (!w) {
+          w = h;
+        } else if (!h) {
+          h = w;
+        }
+      }
       if (w) add("width", w);
       if (h) add("height", h);
       add("loading", "lazy");

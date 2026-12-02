@@ -1637,6 +1637,32 @@ h3 {
   height: auto !important;
 }
 
+/* Ícones do Moodle (ex.: SVG de PDF em theme/image.php ou pix/f/) não trazem
+   dimensões intrínsecas e sem limite ocupam toda a largura do cartão. */
+.section-summary img[src*="/theme/image.php"],
+.activity-description img[src*="/theme/image.php"],
+.section-summary img[src*="/pix/f/"],
+.activity-description img[src*="/pix/f/"],
+.section-summary img[src*="/pix/i/"],
+.activity-description img[src*="/pix/i/"],
+.section-summary img[src*="/pix/t/"],
+.activity-description img[src*="/pix/t/"],
+.section-summary img[src*="/pix/m/"],
+.activity-description img[src*="/pix/m/"],
+.section-summary img[src*="/pix/e/"],
+.activity-description img[src*="/pix/e/"],
+.section-summary img[src*="/pix/g/"],
+.activity-description img[src*="/pix/g/"],
+.section-summary img[src*="/pix/u/"],
+.activity-description img[src*="/pix/u/"] {
+  width: 20px !important;
+  height: 20px !important;
+  max-width: 24px !important;
+  object-fit: contain;
+  vertical-align: text-bottom;
+  display: inline-block;
+}
+
 .section-summary iframe,
 .activity-description iframe,
 .section-summary embed,
