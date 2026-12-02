@@ -1,5 +1,6 @@
 pub mod ajax;
 pub mod assignment_parser;
+pub mod folder_parser;
 pub mod forum_parser;
 pub mod parser;
 pub mod resource;

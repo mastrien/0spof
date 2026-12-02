@@ -1,6 +1,8 @@
 use crate::auth::{session::parser::extract_sesskey, MoodleClient, MoodleSession};
 use crate::crawler::ajax::{fetch_ajax_courses, is_session_rejected};
-use crate::crawler::{assignment_parser, forum_parser, parser, resource, AttachmentLink};
+use crate::crawler::{
+    assignment_parser, folder_parser, forum_parser, parser, resource, AttachmentLink,
+};
 use crate::error::{Result, SpofError};
 use crate::models::{Activity, ActivityFile, ActivityType};
 use crate::storage::Database;
@@ -126,6 +128,16 @@ impl CourseCrawler {
                 if list.is_empty() {
                     return Err(SpofError::Validation(
                         "Nenhum anexo encontrado neste fórum".to_string(),
+                    ));
+                }
+                Some(list)
+            }
+            ActivityType::Folder => {
+                let html = fetch_html(&http, session, url).await?;
+                let list = self.apply_folder_html(activity.id, &html);
+                if list.is_empty() {
+                    return Err(SpofError::Validation(
+                        "Nenhum arquivo encontrado nesta pasta".to_string(),
                     ));
                 }
                 Some(list)
@@ -308,6 +320,18 @@ impl CourseCrawler {
         forum_parser::collect_forum_attachments(items)
     }
 
+    pub(crate) fn apply_folder_html(
+        &self,
+        activity_id: i64,
+        folder_html: &str,
+    ) -> Vec<AttachmentLink> {
+        let details = folder_parser::parse_folder_details(folder_html);
+        if let Some(ref desc) = details.description_html {
+            let _ = self.db.update_activity_description(activity_id, desc);
+        }
+        details.files
+    }
+
     async fn download_attachments_list(
         &self,
         http: &reqwest::Client,
@@ -419,6 +443,14 @@ impl CourseCrawler {
             return 0;
         }
 
+        if act.activity_type == ActivityType::Folder {
+            if let Ok(folder_html) = fetch_html(http, session, act_url).await {
+                let files = self.apply_folder_html(act.id, &folder_html);
+                return self.cache_attachments(http, session, act, &files).await;
+            }
+            return 0;
+        }
+
         if act.activity_type == ActivityType::Url {
             if act_url.contains("/mod/url/view.php") {
                 if let Ok(Some(direct_url)) =
@@ -430,10 +462,8 @@ impl CourseCrawler {
             return 0;
         }
 
-        let should_auto_cache = matches!(
-            act.activity_type,
-            ActivityType::Resource | ActivityType::Folder
-        ) || matches!(&act.activity_type, ActivityType::Other(m) if m == "page" || m == "book");
+        let should_auto_cache = act.activity_type == ActivityType::Resource
+            || matches!(&act.activity_type, ActivityType::Other(m) if m == "page" || m == "book");
         if !should_auto_cache {
             return 0;
         }

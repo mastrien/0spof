@@ -35,7 +35,7 @@ fn extract_filename_extension(filename: &str) -> Option<String> {
     Some(ext.to_ascii_lowercase())
 }
 
-fn decode_percent_utf8(input: &str) -> String {
+pub(crate) fn decode_percent_utf8(input: &str) -> String {
     let bytes = input.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
     let mut i = 0;
