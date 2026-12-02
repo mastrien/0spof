@@ -64,6 +64,10 @@ const LEGIT = [
   ["texto com entidades", `<p>5 &lt; 6 &amp; 7 &gt; 2 &quot;ok&quot; &nbsp;fim</p>`, [/5 &lt; 6 &amp; 7 &gt; 2 "ok"/]],
   ["style seguro", `<p style="text-align:center;color:#ff0000;font-weight:bold">t</p>`, [/style="text-align:center;color:#ff0000;font-weight:bold"/]],
   ["tags desconhecidas desembrulhadas", `<font color="red"><center>texto</center></font>`, [/texto/]],
+  ["ícone Moodle theme/image.php (f/pdf)", `<img class="icon " src="https://moodle.test/theme/image.php/boost/core/1/f/pdf" alt="PDF">`, [/src="https:\/\/moodle\.test\/theme\/image\.php\/boost\/core\/1\/f\/pdf"/, /width="20"/, /height="20"/]],
+  ["ícone Moodle pix/f/pdf.svg", `<img src="https://moodle.test/pix/f/pdf.svg" alt="PDF">`, [/width="20"/, /height="20"/]],
+  ["ícone por classe Moodle", `<img class="activityicon" src="https://moodle.test/custom/pdf.svg" alt="PDF">`, [/width="20"/, /height="20"/]],
+  ["imagem com style width/height em px", `<img src="https://moodle.test/icon.svg" style="width:24px;height:24px" alt="PDF">`, [/width="24"/, /height="24"/]],
   ["vazio/null", ``, []],
 ];
 
