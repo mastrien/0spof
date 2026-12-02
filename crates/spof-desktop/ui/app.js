@@ -1134,21 +1134,16 @@ function activityKind(act, hasLocalFile, isVideo) {
   const files = activityLocalFiles(act);
   const mime = act.content_mime || "";
   const path = (act.local_file_path || act.url || "").toLowerCase();
-  const hasPdf =
-    mime === "application/pdf" ||
-    /\.pdf(\?|$)/.test(path) ||
-    files.some((f) => f.content_mime === "application/pdf" || /\.pdf(\?|$)/i.test(f.local_file_path));
-  if (hasPdf) return { label: "PDF", cls: "k-pdf" };
+  const matchesKind = (extRe, mimeCheck) =>
+    mimeCheck(mime) ||
+    extRe.test(path) ||
+    files.some((f) => mimeCheck(f.content_mime || "") || extRe.test((f.local_file_path || "").toLowerCase()));
+
+  if (matchesKind(/\.pdf(\?|$)/, (m) => m === "application/pdf")) return { label: "PDF", cls: "k-pdf" };
   if (isVideo) return { label: "VÍD", cls: "k-vid" };
-  const hasImg =
-    mime.startsWith("image/") ||
-    /\.(png|jpe?g|gif|svg|webp)(\?|$)/.test(path) ||
-    files.some(
-      (f) =>
-        (f.content_mime && f.content_mime.startsWith("image/")) ||
-        /\.(png|jpe?g|gif|svg|webp)(\?|$)/i.test(f.local_file_path)
-    );
-  if (hasImg) return { label: "IMG", cls: "k-img" };
+  if (matchesKind(/\.(png|jpe?g|gif|svg|webp|bmp|tiff?|avif)(\?|$)/, (m) => m.startsWith("image/"))) {
+    return { label: "IMG", cls: "k-img" };
+  }
   const byType = {
     assign: { label: "TAR", cls: "k-task" },
     page: { label: "HTML", cls: "k-html" },
@@ -1158,6 +1153,26 @@ function activityKind(act, hasLocalFile, isVideo) {
     forum: { label: "FÓR", cls: "k-other" },
     quiz: { label: "QST", cls: "k-task" },
   };
+  if (act.activity_type === "resource" || !byType[act.activity_type]) {
+    if (matchesKind(/\.(docx?|odt|rtf)(\?|$)/, (m) => /wordprocessingml|msword|opendocument\.text|\/rtf/.test(m))) {
+      return { label: "DOC", cls: "k-doc" };
+    }
+    if (matchesKind(/\.(xlsx?|ods|csv)(\?|$)/, (m) => /spreadsheetml|ms-excel|opendocument\.spreadsheet|\/csv/.test(m))) {
+      return { label: "XLS", cls: "k-other" };
+    }
+    if (matchesKind(/\.(pptx?|odp)(\?|$)/, (m) => /presentationml|ms-powerpoint|opendocument\.presentation/.test(m))) {
+      return { label: "PPT", cls: "k-other" };
+    }
+    if (matchesKind(/\.zip(\?|$)/, (m) => m === "application/zip" || m === "application/x-zip-compressed")) {
+      return { label: "ZIP", cls: "k-zip" };
+    }
+    if (matchesKind(/\.(mp3|m4a|wav|ogg|oga|flac|aac)(\?|$)/, (m) => m.startsWith("audio/"))) {
+      return { label: "AUD", cls: "k-other" };
+    }
+    if (matchesKind(/\.(txt|md)(\?|$)/, (m) => m === "text/plain" || m === "text/markdown")) {
+      return { label: "TXT", cls: "k-doc" };
+    }
+  }
   return byType[act.activity_type] || { label: "•", cls: "k-other" };
 }
 
