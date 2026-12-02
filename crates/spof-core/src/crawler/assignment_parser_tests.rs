@@ -95,3 +95,40 @@ fn test_clean_html_strips_scripts() {
     let cleaned = clean_html(raw);
     assert_eq!(cleaned, "<p>Olá <strong>mundo</strong></p>");
 }
+
+#[test]
+fn test_parse_assignment_extracts_intro_and_sibling_pdf_excluding_submission() {
+    let html = r#"
+        <html>
+            <h2>Trabalho Final</h2>
+            <div id="intro" class="box generalbox">
+                <p>Leia o enunciado completo antes de enviar.</p>
+            </div>
+            <div class="introattachments">
+                <div class="fileuploadsubmission">
+                    <a href="https://moodle.test/pluginfile.php/10/mod_assign/introattachment/0/enunciado.pdf">enunciado.pdf</a>
+                </div>
+                <div class="fileuploadsubmission">
+                    <a href="https://moodle.test/pluginfile.php/10/mod_assign/introattachment/0/modelo.docx">modelo.docx</a>
+                </div>
+            </div>
+            <div class="submissionstatustable">
+                <div class="fileuploadsubmission">
+                    <a href="https://moodle.test/pluginfile.php/10/assignsubmission_file/submission_files/99/minha_entrega.pdf">minha_entrega.pdf</a>
+                </div>
+            </div>
+        </html>
+    "#;
+
+    let details = parse_assignment_details(html, 77);
+    assert_eq!(details.attachments.len(), 2);
+    assert_eq!(
+        select_primary_attachment_url(&details.attachments),
+        Some("https://moodle.test/pluginfile.php/10/mod_assign/introattachment/0/enunciado.pdf")
+    );
+    let desc = details.description_html.unwrap();
+    assert!(desc.contains("Leia o enunciado completo"));
+    assert!(desc.contains("enunciado.pdf"));
+    assert!(desc.contains("modelo.docx"));
+    assert!(!desc.contains("minha_entrega.pdf"));
+}

@@ -1,12 +1,14 @@
 use crate::auth::{session::parser::extract_sesskey, MoodleClient, MoodleSession};
 use crate::crawler::ajax::{fetch_ajax_courses, is_session_rejected};
-use crate::crawler::{assignment_parser, parser, resource};
+use crate::crawler::{assignment_parser, forum_parser, parser, resource, AttachmentLink};
 use crate::error::{Result, SpofError};
 use crate::models::{Activity, ActivityType};
 use crate::storage::Database;
 use reqwest::header::COOKIE;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
+
+const MAX_FORUM_DISCUSSIONS: usize = 10;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
 pub struct SyncSummary {
@@ -105,12 +107,35 @@ impl CourseCrawler {
             .build()
             .map_err(|e| SpofError::Network(format!("Falha ao construir cliente HTTP: {}", e)))?;
 
+        let target_url = match activity.activity_type {
+            ActivityType::Assign => {
+                let html = fetch_html(&http, session, url).await?;
+                let attachments = self.apply_assignment_html(activity.id, &html);
+                assignment_parser::select_primary_attachment_url(&attachments)
+                    .map(str::to_string)
+                    .ok_or_else(|| {
+                        SpofError::Validation("Nenhum anexo encontrado nesta tarefa".to_string())
+                    })?
+            }
+            ActivityType::Forum => {
+                let html = fetch_html(&http, session, url).await?;
+                let items = fetch_forum_items(&http, session, &html).await;
+                let attachments = self.apply_forum_discussions(activity.id, &items);
+                assignment_parser::select_primary_attachment_url(&attachments)
+                    .map(str::to_string)
+                    .ok_or_else(|| {
+                        SpofError::Validation("Nenhum anexo encontrado neste fórum".to_string())
+                    })?
+            }
+            _ => url.to_string(),
+        };
+
         if let Some((path, mime)) = resource::download_activity_resource(
             &http,
             session,
             activity.id,
             &activity.title,
-            url,
+            &target_url,
             &self.cache_dir,
             allow_video,
         )
@@ -234,6 +259,70 @@ impl CourseCrawler {
         })
     }
 
+    pub(crate) fn apply_assignment_html(
+        &self,
+        activity_id: i64,
+        assign_html: &str,
+    ) -> Vec<AttachmentLink> {
+        let details = assignment_parser::parse_assignment_details(assign_html, activity_id);
+        let _ = self.db.update_activity_submission_details(
+            activity_id,
+            details.is_submitted,
+            details.due_date,
+        );
+        if let Some(ref intro) = details.description_html {
+            let _ = self.db.update_activity_description(activity_id, intro);
+        }
+        details.attachments
+    }
+
+    pub(crate) fn apply_forum_discussions(
+        &self,
+        activity_id: i64,
+        items: &[(
+            forum_parser::ForumDiscussionSummary,
+            Vec<forum_parser::ForumPost>,
+        )],
+    ) -> Vec<AttachmentLink> {
+        if let Some(html) = forum_parser::format_forum_announcements_html(items) {
+            let _ = self.db.update_activity_description(activity_id, &html);
+        }
+        forum_parser::collect_forum_attachments(items)
+    }
+
+    async fn cache_primary_attachment(
+        &self,
+        http: &reqwest::Client,
+        session: &MoodleSession,
+        act: &Activity,
+        attachments: &[AttachmentLink],
+    ) -> usize {
+        if has_existing_local_file(act.local_file_path.as_deref()) {
+            return 0;
+        }
+        let Some(att_url) = assignment_parser::select_primary_attachment_url(attachments) else {
+            return 0;
+        };
+        if let Ok(Some((path, mime))) = resource::download_activity_resource(
+            http,
+            session,
+            act.id,
+            &act.title,
+            att_url,
+            &self.cache_dir,
+            false,
+        )
+        .await
+        {
+            let path_str = path.to_string_lossy().to_string();
+            let _ = self.db.update_activity_local_file(act.id, &path_str, &mime);
+            if !path_str.is_empty() {
+                return 1;
+            }
+        }
+        0
+    }
+
     async fn enrich_activity(
         &self,
         http: &reqwest::Client,
@@ -245,23 +334,22 @@ impl CourseCrawler {
         };
 
         if act.activity_type == ActivityType::Assign {
-            if let Ok(resp) = http
-                .get(act_url)
-                .header(COOKIE, session.cookie_header())
-                .send()
-                .await
-            {
-                if let Ok(assign_html) = resp.text().await {
-                    let details = assignment_parser::parse_assignment_details(&assign_html, act.id);
-                    let _ = self.db.update_activity_submission_details(
-                        act.id,
-                        details.is_submitted,
-                        details.due_date,
-                    );
-                    if let Some(ref intro) = details.description_html {
-                        let _ = self.db.update_activity_description_if_empty(act.id, intro);
-                    }
-                }
+            if let Ok(assign_html) = fetch_html(http, session, act_url).await {
+                let attachments = self.apply_assignment_html(act.id, &assign_html);
+                return self
+                    .cache_primary_attachment(http, session, act, &attachments)
+                    .await;
+            }
+            return 0;
+        }
+
+        if act.activity_type == ActivityType::Forum {
+            if let Ok(forum_html) = fetch_html(http, session, act_url).await {
+                let items = fetch_forum_items(http, session, &forum_html).await;
+                let attachments = self.apply_forum_discussions(act.id, &items);
+                return self
+                    .cache_primary_attachment(http, session, act, &attachments)
+                    .await;
             }
             return 0;
         }
@@ -285,10 +373,8 @@ impl CourseCrawler {
             return 0;
         }
 
-        if let Some(ref existing_path) = act.local_file_path {
-            if !existing_path.is_empty() && Path::new(existing_path).exists() {
-                return 0;
-            }
+        if has_existing_local_file(act.local_file_path.as_deref()) {
+            return 0;
         }
 
         if let Ok(Some((path, mime))) = resource::download_activity_resource(
@@ -310,6 +396,48 @@ impl CourseCrawler {
         }
         0
     }
+}
+
+fn has_existing_local_file(path: Option<&str>) -> bool {
+    path.is_some_and(|p| !p.is_empty() && Path::new(p).exists())
+}
+
+async fn fetch_html(http: &reqwest::Client, session: &MoodleSession, url: &str) -> Result<String> {
+    let resp = http
+        .get(url)
+        .header(COOKIE, session.cookie_header())
+        .send()
+        .await
+        .map_err(|e| SpofError::Network(format!("Erro ao carregar página do Moodle: {}", e)))?;
+    let final_url = resp.url().as_str().to_string();
+    if final_url.contains("/login/") || final_url.contains("login.php") {
+        return Err(SpofError::Authentication(
+            "Sessão expirada ao carregar página do Moodle".to_string(),
+        ));
+    }
+    resp.text()
+        .await
+        .map_err(|e| SpofError::Network(format!("Erro ao ler resposta HTML: {}", e)))
+}
+
+async fn fetch_forum_items(
+    http: &reqwest::Client,
+    session: &MoodleSession,
+    forum_html: &str,
+) -> Vec<(
+    forum_parser::ForumDiscussionSummary,
+    Vec<forum_parser::ForumPost>,
+)> {
+    let discussions = forum_parser::parse_forum_discussions(forum_html);
+    let mut items = Vec::with_capacity(discussions.len().min(MAX_FORUM_DISCUSSIONS));
+    for disc in discussions.into_iter().take(MAX_FORUM_DISCUSSIONS) {
+        let posts = match fetch_html(http, session, &disc.url).await {
+            Ok(disc_html) => forum_parser::parse_forum_discussion_posts(&disc_html),
+            Err(_) => Vec::new(),
+        };
+        items.push((disc, posts));
+    }
+    items
 }
 
 #[path = "sync_tests.rs"]

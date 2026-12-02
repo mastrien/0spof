@@ -1,8 +1,9 @@
 pub mod ajax;
 pub mod assignment_parser;
+pub mod forum_parser;
 pub mod parser;
 pub mod resource;
 pub mod sync;
 
-pub use assignment_parser::{parse_assignment_details, AssignmentDetails};
+pub use assignment_parser::{parse_assignment_details, AssignmentDetails, AttachmentLink};
 pub use sync::{default_cache_dir, CourseCrawler, SyncSummary};
