@@ -271,3 +271,92 @@ fn test_title_with_quoted_gt_and_lookalike_tags() {
     assert_eq!(extract_title("<title></title>"), None);
     assert_eq!(extract_title("<p>sem título</p>"), None);
 }
+
+#[test]
+fn test_read_offline_pdf_valid_bytes() {
+    let (_w, cache) = setup();
+    let pdf = b"%PDF-1.7\n1 0 obj\n<<>>\nendobj\n";
+    let f = cache.join("sub/apostila.pdf");
+    std::fs::write(&f, pdf).unwrap();
+    let got = read_offline_pdf_in(f.to_str().unwrap(), &cache, &cache, MAX_PDF_BYTES).unwrap();
+    assert_eq!(got, pdf);
+
+    let upper = cache.join("SLIDES.PDF");
+    std::fs::write(&upper, pdf).unwrap();
+    assert_eq!(
+        read_offline_pdf_in(upper.to_str().unwrap(), &cache, &cache, MAX_PDF_BYTES).unwrap(),
+        pdf
+    );
+}
+
+#[test]
+fn test_read_offline_pdf_rejects_non_pdf_and_invalid_magic() {
+    let (_w, cache) = setup();
+    for name in ["a.html", "a.txt", "a.pdf.exe", "a.pdf.", "a.pdf:s"] {
+        let f = cache.join(name);
+        std::fs::write(&f, b"%PDF-1.7\n").unwrap();
+        assert_eq!(
+            read_offline_pdf_in(f.to_str().unwrap(), &cache, &cache, MAX_PDF_BYTES),
+            Err("Tipo de arquivo não suportado pelo leitor de PDF".to_string()),
+            "{name}"
+        );
+    }
+
+    let fake = cache.join("falso.pdf");
+    std::fs::write(&fake, b"<html>nao e pdf</html>").unwrap();
+    assert_eq!(
+        read_offline_pdf_in(fake.to_str().unwrap(), &cache, &cache, MAX_PDF_BYTES),
+        Err("O arquivo não parece ser um PDF válido".to_string())
+    );
+}
+
+#[test]
+fn test_read_offline_pdf_rejects_outside_cache_and_size_limit() {
+    let (w, cache) = setup();
+    let outside = w.path().join("fora.pdf");
+    std::fs::write(&outside, b"%PDF-1.7\n").unwrap();
+    assert!(read_offline_pdf_in(outside.to_str().unwrap(), &cache, &cache, MAX_PDF_BYTES).is_err());
+
+    let trav = format!("{}/../fora.pdf", cache.display());
+    assert!(read_offline_pdf_in(&trav, &cache, &cache, MAX_PDF_BYTES).is_err());
+
+    let big = cache.join("grande.pdf");
+    let mut data = b"%PDF-1.7\n".to_vec();
+    data.resize(120, b'0');
+    std::fs::write(&big, &data).unwrap();
+    let err = read_offline_pdf_in(big.to_str().unwrap(), &cache, &cache, 100).unwrap_err();
+    assert!(err.contains("PDF grande demais"), "{err}");
+    assert!(read_offline_pdf_in(big.to_str().unwrap(), &cache, &cache, 120).is_ok());
+    assert_eq!(MAX_PDF_BYTES, 50 * 1024 * 1024);
+}
+
+#[cfg(unix)]
+#[test]
+fn test_read_offline_pdf_rejects_symlink_escape_or_type_swap() {
+    let (w, cache) = setup();
+    let outside = w.path().join("segredo.pdf");
+    std::fs::write(&outside, b"%PDF-1.7\n").unwrap();
+    std::os::unix::fs::symlink(&outside, cache.join("link.pdf")).unwrap();
+    assert_eq!(
+        read_offline_pdf_in(
+            cache.join("link.pdf").to_str().unwrap(),
+            &cache,
+            &cache,
+            MAX_PDF_BYTES
+        ),
+        Err("Arquivo fora da pasta de cache do 0spof".to_string())
+    );
+
+    let html = cache.join("page.html");
+    std::fs::write(&html, b"%PDF-1.7\n").unwrap();
+    std::os::unix::fs::symlink(&html, cache.join("disfarce.pdf")).unwrap();
+    assert_eq!(
+        read_offline_pdf_in(
+            cache.join("disfarce.pdf").to_str().unwrap(),
+            &cache,
+            &cache,
+            MAX_PDF_BYTES
+        ),
+        Err("Tipo de arquivo não suportado pelo leitor de PDF".to_string())
+    );
+}

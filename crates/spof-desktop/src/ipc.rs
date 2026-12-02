@@ -16,7 +16,8 @@ use crate::dto::{
     UpdateInfoDto,
 };
 use crate::offline_view::{
-    handle_get_open_capabilities, handle_read_offline_page, OfflinePageDto, OpenCapabilitiesDto,
+    handle_get_open_capabilities, handle_read_offline_page, handle_read_offline_pdf,
+    OfflinePageDto, OpenCapabilitiesDto,
 };
 use spof_core::CourseExportSelection;
 use std::sync::Arc;
@@ -113,6 +114,12 @@ pub async fn download_activity_media(
 #[tauri::command]
 pub fn read_offline_page(path: String) -> Result<OfflinePageDto, String> {
     handle_read_offline_page(&path)
+}
+
+#[tauri::command]
+pub fn read_offline_pdf(path: String) -> Result<tauri::ipc::Response, String> {
+    let bytes = handle_read_offline_pdf(&path)?;
+    Ok(tauri::ipc::Response::new(bytes))
 }
 
 #[tauri::command]

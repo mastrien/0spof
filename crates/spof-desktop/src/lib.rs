@@ -86,6 +86,7 @@ pub fn run() {
             ipc::download_activity_media,
             ipc::open_target,
             ipc::read_offline_page,
+            ipc::read_offline_pdf,
             ipc::get_open_capabilities,
             ipc::open_moodle_login_window,
             ipc::logout,

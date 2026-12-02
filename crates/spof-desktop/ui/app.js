@@ -56,13 +56,17 @@ async function ensureOpenCaps() {
 const UNSUPPORTED_FILE_TEXT = "Este tipo de arquivo não pode ser aberto pelo app";
 
 function localFileButtonHtml(path) {
-  const kind = window.SpofOfflineCaps ? window.SpofOfflineCaps.classifyLocalFile(path, openCaps) : "open";
+  const caps = window.SpofOfflineCaps;
+  const kind = caps ? caps.classifyLocalFile(path, openCaps) : "open";
   const icon = `<svg viewBox="0 0 24 24" width="13" height="13" stroke="currentColor" fill="none" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>`;
   if (kind === "view") {
     return `<button class="btn btn-secondary btn-view-offline" type="button" data-target="${escapeHtml(path)}">${icon}Ver offline</button>`;
   }
   if (kind === "unsupported") {
     return `<button class="btn btn-secondary is-unavailable" type="button" aria-disabled="true" title="${UNSUPPORTED_FILE_TEXT}" aria-label="Cópia offline indisponível. ${UNSUPPORTED_FILE_TEXT}">${icon}Cópia offline indisponível</button>`;
+  }
+  if (caps && typeof caps.isPdfFile === "function" && caps.isPdfFile(path)) {
+    return `<button class="btn btn-secondary btn-view-pdf" type="button" data-target="${escapeHtml(path)}">${icon}Ler PDF</button>`;
   }
   return `<button class="btn btn-secondary btn-open-local" data-target="${escapeHtml(path)}">${icon}Abrir cópia offline</button>`;
 }
@@ -1384,6 +1388,14 @@ async function openCourseDetail(courseId) {
 
     sectionsContainer.querySelectorAll(".btn-view-offline").forEach((btn) => {
       btn.addEventListener("click", () => openOfflineViewer(btn.getAttribute("data-target"), btn));
+    });
+
+    sectionsContainer.querySelectorAll(".btn-view-pdf").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        if (window.SpofPdfViewer) {
+          window.SpofPdfViewer.open(btn.getAttribute("data-target"), btn);
+        }
+      });
     });
 
     sectionsContainer.querySelectorAll(".btn-download-media").forEach((btn) => {
@@ -2877,3 +2889,4 @@ loadAppVersion();
 checkForUpdates({ silent: true });
 initPatchNotes();
 initOfflineViewer();
+if (window.SpofPdfViewer) window.SpofPdfViewer.init({ invoke });
