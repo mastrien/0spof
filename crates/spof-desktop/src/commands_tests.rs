@@ -582,8 +582,10 @@ fn test_desktop_ui_supports_assign_and_forum_attachments() {
         app_js.contains(r#"act.activity_type === "assign" || act.activity_type === "forum""#)
             && app_js.contains("Baixar anexo")
             && app_js.contains(r#"act.activity_type === "folder""#)
-            && app_js.contains("Baixar pasta"),
-        "app.js deve exibir botão para baixar anexo em tarefas/fóruns e pasta em mod/folder"
+            && app_js.contains("Baixar pasta")
+            && app_js.contains(r#"act.activity_type === "book""#)
+            && app_js.contains("Baixar livro"),
+        "app.js deve exibir botão para baixar anexo em tarefas/fóruns, pasta em mod/folder e livro em mod/book"
     );
 }
 
