@@ -9,7 +9,7 @@ pub struct FolderDetails {
     pub files: Vec<AttachmentLink>,
 }
 
-fn is_ignored_folder_url(url: &str) -> bool {
+pub(crate) fn is_ignored_folder_url(url: &str) -> bool {
     let lower = url.to_ascii_lowercase();
     lower.is_empty()
         || lower.contains("/user/icon/")

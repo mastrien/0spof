@@ -1,7 +1,8 @@
 use crate::auth::{session::parser::extract_sesskey, MoodleClient, MoodleSession};
 use crate::crawler::ajax::{fetch_ajax_courses, is_session_rejected};
 use crate::crawler::{
-    assignment_parser, book_parser, folder_parser, forum_parser, parser, resource, AttachmentLink,
+    assignment_parser, book_parser, folder_parser, forum_parser, inline_images, parser, resource,
+    AttachmentLink,
 };
 use crate::error::{Result, SpofError};
 use crate::models::{Activity, ActivityFile, ActivityType};
@@ -290,9 +291,16 @@ impl CourseCrawler {
             }
 
             if let Ok(sections) = self.db.get_sections_by_course(course.id) {
-                for section in sections {
-                    for act in section.activities {
-                        resources_cached += self.enrich_activity(&http, session, &act).await;
+                for mut section in sections {
+                    if let Some(ref summary) = section.summary {
+                        if let Some(inlined) = inline_html_if_needed(&http, session, summary).await
+                        {
+                            section.summary = Some(inlined);
+                            let _ = self.db.upsert_section(&section);
+                        }
+                    }
+                    for act in &section.activities {
+                        resources_cached += self.enrich_activity(&http, session, act).await;
                     }
                 }
             }
@@ -361,6 +369,7 @@ impl CourseCrawler {
         Ok(path_str)
     }
 
+    #[cfg(test)]
     pub(crate) fn apply_page_html(
         &self,
         act: &Activity,
@@ -369,6 +378,21 @@ impl CourseCrawler {
         let parsed = book_parser::extract_page_content(page_html, &act.title);
         let path_str = self.save_offline_html(act, &parsed.html_document)?;
         Ok((path_str, parsed.attachments))
+    }
+
+    async fn inline_stored_activity_description(
+        &self,
+        http: &reqwest::Client,
+        session: &MoodleSession,
+        activity_id: i64,
+    ) {
+        if let Ok(Some(act)) = self.db.get_activity(activity_id) {
+            if let Some(ref desc) = act.description {
+                if let Some(inlined) = inline_html_if_needed(http, session, desc).await {
+                    let _ = self.db.update_activity_description(activity_id, &inlined);
+                }
+            }
+        }
     }
 
     async fn cache_page_activity(
@@ -381,7 +405,11 @@ impl CourseCrawler {
         ignore_attachment_errors: bool,
     ) -> Result<(String, usize)> {
         let page_html = fetch_html(http, session, page_url).await?;
-        let (path_str, attachments) = self.apply_page_html(act, &page_html)?;
+        let parsed = book_parser::extract_page_content(&page_html, &act.title);
+        let inlined_doc =
+            inline_images::inline_pluginfile_images(http, session, &parsed.html_document).await;
+        let path_str = self.save_offline_html(act, &inlined_doc)?;
+        let attachments = parsed.attachments;
         let extra = if attachments.is_empty() {
             0
         } else {
@@ -465,6 +493,7 @@ impl CourseCrawler {
             }
         };
 
+        let html_doc = inline_images::inline_pluginfile_images(http, session, &html_doc).await;
         let path_str = self.save_offline_html(act, &html_doc)?;
         let extra = if attachments.is_empty() {
             0
@@ -567,6 +596,12 @@ impl CourseCrawler {
         session: &MoodleSession,
         act: &Activity,
     ) -> usize {
+        if let Some(ref desc) = act.description {
+            if let Some(inlined) = inline_html_if_needed(http, session, desc).await {
+                let _ = self.db.update_activity_description(act.id, &inlined);
+            }
+        }
+
         let Some(ref act_url) = act.url else {
             return 0;
         };
@@ -574,6 +609,8 @@ impl CourseCrawler {
         if act.activity_type == ActivityType::Assign {
             if let Ok(assign_html) = fetch_html(http, session, act_url).await {
                 let attachments = self.apply_assignment_html(act.id, &assign_html);
+                self.inline_stored_activity_description(http, session, act.id)
+                    .await;
                 return self
                     .cache_attachments(http, session, act, &attachments)
                     .await;
@@ -585,6 +622,8 @@ impl CourseCrawler {
             if let Ok(forum_html) = fetch_html(http, session, act_url).await {
                 let items = fetch_forum_items(http, session, &forum_html).await;
                 let attachments = self.apply_forum_discussions(act.id, &items);
+                self.inline_stored_activity_description(http, session, act.id)
+                    .await;
                 return self
                     .cache_attachments(http, session, act, &attachments)
                     .await;
@@ -595,6 +634,8 @@ impl CourseCrawler {
         if act.activity_type == ActivityType::Folder {
             if let Ok(folder_html) = fetch_html(http, session, act_url).await {
                 let files = self.apply_folder_html(act.id, &folder_html);
+                self.inline_stored_activity_description(http, session, act.id)
+                    .await;
                 return self.cache_attachments(http, session, act, &files).await;
             }
             return 0;
@@ -664,6 +705,19 @@ impl CourseCrawler {
 
 fn has_existing_local_file(path: Option<&str>) -> bool {
     path.is_some_and(|p| !p.is_empty() && Path::new(p).exists())
+}
+
+async fn inline_html_if_needed(
+    http: &reqwest::Client,
+    session: &MoodleSession,
+    html: &str,
+) -> Option<String> {
+    let lower = html.to_ascii_lowercase();
+    if !lower.contains("pluginfile.php") || !lower.contains("<img") {
+        return None;
+    }
+    let updated = inline_images::inline_pluginfile_images(http, session, html).await;
+    (updated != html).then_some(updated)
 }
 
 fn has_existing_html_file(db: &Database, activity_id: i64) -> bool {
