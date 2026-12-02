@@ -1710,6 +1710,13 @@ h3 {
   background: none;
 }
 
+.section-summary hr,
+.activity-description hr {
+  border: 0;
+  border-top: 1px solid var(--line);
+  margin: 10px 0;
+}
+
 /* ------------------------------------------------------------------ Fila de envio */
 
 .outbox-layout {

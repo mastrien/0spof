@@ -2,6 +2,12 @@ use chrono::{DateTime, FixedOffset, NaiveDate, TimeZone, Utc};
 use scraper::{Html, Selector};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AttachmentLink {
+    pub url: String,
+    pub label: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AssignmentDetails {
     pub assign_id: i64,
     pub title: String,
@@ -9,6 +15,7 @@ pub struct AssignmentDetails {
     pub due_date: Option<DateTime<Utc>>,
     pub time_remaining: Option<String>,
     pub description_html: Option<String>,
+    pub attachments: Vec<AttachmentLink>,
 }
 
 /// Parses the assignment details page (`/mod/assign/view.php?id=...`).
@@ -88,12 +95,14 @@ pub fn parse_assignment_details(html: &str, assign_id: i64) -> AssignmentDetails
     }
 
     let intro_selector =
-        Selector::parse("#intro, .intro, .activity-description, .generalbox#intro").unwrap();
-    let description_html = document
+        Selector::parse("#intro, .activity-description, .generalbox#intro, .intro").unwrap();
+    let intro_html = document
         .select(&intro_selector)
-        .next()
         .map(|el| clean_html(&el.inner_html()))
-        .filter(|s| !s.is_empty());
+        .find(|s| !s.is_empty());
+
+    let attachments = extract_assign_attachments(&document);
+    let description_html = merge_intro_and_attachments(intro_html, &attachments);
 
     AssignmentDetails {
         assign_id,
@@ -102,6 +111,137 @@ pub fn parse_assignment_details(html: &str, assign_id: i64) -> AssignmentDetails
         due_date,
         time_remaining,
         description_html,
+        attachments,
+    }
+}
+
+pub(crate) fn escape_html(text: &str) -> String {
+    text.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+        .replace('\'', "&#39;")
+}
+
+pub(crate) fn is_pdf_url(url: &str) -> bool {
+    let base = url.split(['?', '#']).next().unwrap_or(url);
+    base.to_ascii_lowercase().ends_with(".pdf")
+}
+
+/// Escolhe o primeiro anexo em PDF (ou o primeiro anexo disponível) para cache offline.
+pub fn select_primary_attachment_url(attachments: &[AttachmentLink]) -> Option<&str> {
+    attachments
+        .iter()
+        .find(|a| is_pdf_url(&a.url))
+        .or_else(|| attachments.first())
+        .map(|a| a.url.as_str())
+}
+
+pub(crate) fn render_attachments_html(attachments: &[AttachmentLink]) -> String {
+    let mut items = String::new();
+    for att in attachments {
+        items.push_str(&format!(
+            "<li><a href=\"{}\">{}</a></li>",
+            escape_html(&att.url),
+            escape_html(&att.label)
+        ));
+    }
+    format!(
+        "<div class=\"spof-attachments\"><p><strong>Anexos:</strong></p><ul>{}</ul></div>",
+        items
+    )
+}
+
+fn is_submission_or_feedback_node(el: &scraper::ElementRef) -> bool {
+    let mut cur = Some(*el);
+    while let Some(node) = cur {
+        let id = node.value().attr("id").unwrap_or("").to_ascii_lowercase();
+        let cls = node
+            .value()
+            .attr("class")
+            .unwrap_or("")
+            .to_ascii_lowercase();
+        if id.contains("submission")
+            || cls.contains("submissionstatustable")
+            || cls.contains("assignsubmission")
+            || cls.contains("assignfeedback")
+        {
+            return true;
+        }
+        cur = node.parent().and_then(scraper::ElementRef::wrap);
+    }
+    false
+}
+
+fn extract_assign_attachments(document: &Html) -> Vec<AttachmentLink> {
+    let sel = Selector::parse(
+        "#intro a[href*='pluginfile.php'], \
+         .activity-description a[href*='pluginfile.php'], \
+         .intro a[href*='pluginfile.php'], \
+         .introattachments a[href*='pluginfile.php'], \
+         [data-region='introattachments'] a[href*='pluginfile.php'], \
+         .fileuploadsubmission a[href*='pluginfile.php'], \
+         a[href*='pluginfile.php'][href*='introattachment'], \
+         a[href*='pluginfile.php'][href*='/mod_assign/intro/']",
+    )
+    .unwrap();
+
+    let mut out = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    for link in document.select(&sel) {
+        let Some(href) = link.value().attr("href") else {
+            continue;
+        };
+        let url = href.trim();
+        let lower = url.to_ascii_lowercase();
+        if url.is_empty()
+            || lower.contains("/assignsubmission_file/")
+            || lower.contains("/assignfeedback_file/")
+            || is_submission_or_feedback_node(&link)
+        {
+            continue;
+        }
+        if !seen.insert(url.to_string()) {
+            continue;
+        }
+        let raw_label = link.text().collect::<Vec<_>>().join(" ");
+        let label = raw_label.split_whitespace().collect::<Vec<_>>().join(" ");
+        let label = if label.is_empty() {
+            url.split('/')
+                .next_back()
+                .and_then(|s| s.split('?').next())
+                .filter(|s| !s.is_empty())
+                .unwrap_or("Anexo")
+                .to_string()
+        } else {
+            label
+        };
+        out.push(AttachmentLink {
+            url: url.to_string(),
+            label,
+        });
+    }
+    out
+}
+
+fn merge_intro_and_attachments(
+    intro_html: Option<String>,
+    attachments: &[AttachmentLink],
+) -> Option<String> {
+    match intro_html {
+        Some(mut intro) => {
+            let missing: Vec<AttachmentLink> = attachments
+                .iter()
+                .filter(|att| !intro.contains(&att.url) && !intro.contains(&escape_html(&att.url)))
+                .cloned()
+                .collect();
+            if !missing.is_empty() {
+                intro.push_str(&render_attachments_html(&missing));
+            }
+            Some(intro)
+        }
+        None if !attachments.is_empty() => Some(render_attachments_html(attachments)),
+        None => None,
     }
 }
 

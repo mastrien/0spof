@@ -129,3 +129,110 @@ fn test_default_cache_dir_is_always_absolute() {
     // A função real continua absoluta.
     assert!(default_cache_dir().is_absolute());
 }
+
+#[test]
+fn test_apply_assignment_html_updates_existing_description_and_returns_pdf_attachment() {
+    let db = Database::open_in_memory().unwrap();
+    let client = MoodleClient::new("https://moodle.if.edu.br".to_string()).unwrap();
+    let crawler = CourseCrawler::new(db.clone(), client);
+    crawler
+        .sync_from_dashboard_html(
+            r#"<a href="https://moodle.if.edu.br/course/view.php?id=1">Disciplina 1</a>"#,
+        )
+        .unwrap();
+
+    let course_html = r#"
+        <html>
+            <li id="section-1" class="section" data-id="1001">
+                <span class="sectionname">Semana 1</span>
+                <ul class="section">
+                    <li id="module-10" class="activity assign">
+                        <a href="https://moodle.if.edu.br/mod/assign/view.php?id=10"><span class="instancename">Projeto 1</span></a>
+                        <div class="activity-altcontent"><p>Resumo parcial</p></div>
+                    </li>
+                </ul>
+            </li>
+        </html>
+    "#;
+    crawler.sync_from_course_html(1, course_html).unwrap();
+
+    let assign_html = r#"
+        <html>
+            <h2>Projeto 1</h2>
+            <div id="intro"><p>Enunciado completo atualizado.</p></div>
+            <div class="introattachments">
+                <a href="https://moodle.if.edu.br/pluginfile.php/9/mod_assign/introattachment/0/roteiro.pdf">roteiro.pdf</a>
+            </div>
+        </html>
+    "#;
+    let attachments = crawler.apply_assignment_html(10, assign_html);
+    assert_eq!(attachments.len(), 1);
+    assert_eq!(
+        assignment_parser::select_primary_attachment_url(&attachments),
+        Some("https://moodle.if.edu.br/pluginfile.php/9/mod_assign/introattachment/0/roteiro.pdf")
+    );
+
+    let act = db.get_activity(10).unwrap().unwrap();
+    let desc = act.description.unwrap();
+    assert!(desc.contains("Enunciado completo atualizado."));
+    assert!(desc.contains("roteiro.pdf"));
+    assert!(!desc.contains("Resumo parcial"));
+}
+
+#[test]
+fn test_apply_forum_discussions_saves_announcements_and_pdf_attachments() {
+    let db = Database::open_in_memory().unwrap();
+    let client = MoodleClient::new("https://moodle.if.edu.br".to_string()).unwrap();
+    let crawler = CourseCrawler::new(db.clone(), client);
+    crawler
+        .sync_from_dashboard_html(
+            r#"<a href="https://moodle.if.edu.br/course/view.php?id=1">Disciplina 1</a>"#,
+        )
+        .unwrap();
+
+    let course_html = r#"
+        <html>
+            <li id="section-0" class="section" data-id="1000">
+                <span class="sectionname">Geral</span>
+                <ul class="section">
+                    <li id="module-20" class="activity forum">
+                        <a href="https://moodle.if.edu.br/mod/forum/view.php?id=20"><span class="instancename">Avisos</span></a>
+                    </li>
+                </ul>
+            </li>
+        </html>
+    "#;
+    crawler.sync_from_course_html(1, course_html).unwrap();
+
+    let forum_html = r#"
+        <table class="discussion-list"><tbody>
+            <tr class="discussion">
+                <th class="topic"><a href="https://moodle.if.edu.br/mod/forum/discuss.php?d=501">Semana de provas</a></th>
+                <td class="author">Prof. Ana</td>
+                <td class="lastpost"><time>1 dez 2026</time></td>
+            </tr>
+        </tbody></table>
+    "#;
+    let disc_html = r#"
+        <article class="forum-post-container">
+            <div class="post-content-container"><p>Confira as salas no anexo.</p></div>
+            <div class="attachments">
+                <a href="https://moodle.if.edu.br/pluginfile.php/5/mod_forum/attachment/9/salas.pdf">salas.pdf</a>
+            </div>
+        </article>
+    "#;
+    let discussions = forum_parser::parse_forum_discussions(forum_html);
+    let posts = forum_parser::parse_forum_discussion_posts(disc_html);
+    let attachments = crawler.apply_forum_discussions(20, &[(discussions[0].clone(), posts)]);
+    assert_eq!(attachments.len(), 1);
+    assert_eq!(
+        assignment_parser::select_primary_attachment_url(&attachments),
+        Some("https://moodle.if.edu.br/pluginfile.php/5/mod_forum/attachment/9/salas.pdf")
+    );
+
+    let act = db.get_activity(20).unwrap().unwrap();
+    let desc = act.description.unwrap();
+    assert!(desc.contains("Semana de provas"));
+    assert!(desc.contains("Confira as salas no anexo."));
+    assert!(desc.contains("salas.pdf"));
+}

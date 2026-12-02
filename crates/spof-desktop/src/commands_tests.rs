@@ -576,6 +576,16 @@ fn test_tauri_conf_has_restrictive_csp() {
 }
 
 #[test]
+fn test_desktop_ui_supports_assign_and_forum_attachments() {
+    let app_js = include_str!("../ui/app.js");
+    assert!(
+        app_js.contains(r#"act.activity_type === "assign" || act.activity_type === "forum""#)
+            && app_js.contains("Baixar anexo"),
+        "app.js deve exibir botão para baixar anexo em tarefas e fóruns/avisos com pluginfile.php"
+    );
+}
+
+#[test]
 fn test_desktop_ui_uses_official_logo_asset() {
     let logo_svg = include_str!("../ui/logo.svg");
     assert!(logo_svg.contains("<svg"), "logo.svg precisa conter um SVG");

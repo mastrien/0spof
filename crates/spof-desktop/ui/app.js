@@ -1273,11 +1273,20 @@ async function openCourseDetail(courseId) {
                           Baixar vídeo offline
                         </button>
                       `;
-                    } else if (act.activity_type === "resource" || act.activity_type === "page") {
+                    } else if (
+                      act.activity_type === "resource" ||
+                      act.activity_type === "page" ||
+                      ((act.activity_type === "assign" || act.activity_type === "forum") &&
+                        /pluginfile\.php/i.test(act.description || ""))
+                    ) {
+                      const dlLabel =
+                        act.activity_type === "assign" || act.activity_type === "forum"
+                          ? "Baixar anexo"
+                          : "Baixar recurso";
                       actionsHtml += `
                         <button class="btn btn-secondary btn-download-media" data-act-id="${act.id}" data-video="false">
                           <svg viewBox="0 0 24 24" width="13" height="13" stroke="currentColor" fill="none" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-                          Baixar recurso
+                          ${dlLabel}
                         </button>
                       `;
                     }

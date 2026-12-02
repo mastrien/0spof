@@ -246,6 +246,15 @@ impl Database {
         Ok(())
     }
 
+    pub fn update_activity_description(&self, activity_id: i64, description: &str) -> Result<()> {
+        let connection = self.conn.lock().unwrap();
+        connection.execute(
+            "UPDATE activities SET description = ?1 WHERE id = ?2",
+            params![description, activity_id],
+        )?;
+        Ok(())
+    }
+
     pub fn update_activity_local_file(
         &self,
         activity_id: i64,
