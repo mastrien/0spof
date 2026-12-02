@@ -615,3 +615,23 @@ fn test_desktop_ui_uses_official_logo_asset() {
         ".logo-mark não deve pintar fundo azul atrás da borda transparente de logo.svg"
     );
 }
+
+#[test]
+fn test_desktop_ui_constrains_moodle_icon_imgs() {
+    let css = include_str!("../ui/style.css");
+    assert!(
+        css.contains(r#".section-summary img[src*="/theme/image.php"]"#)
+            && css.contains(r#".activity-description img[src*="/theme/image.php"]"#)
+            && css.contains(r#".section-summary img[src*="/pix/f/"]"#)
+            && css.contains(r#".activity-description img[src*="/pix/f/"]"#),
+        "style.css precisa limitar dimensões dos ícones do Moodle (theme/image.php e pix/f/)"
+    );
+
+    let sanitize = include_str!("../ui/sanitize.js");
+    assert!(
+        sanitize.contains("isMoodleIconImg")
+            && sanitize.contains("stylePxDim")
+            && sanitize.contains("/theme\\/image\\.php"),
+        "sanitize.js precisa preservar/inferir dimensões em ícones do Moodle sem vazar class"
+    );
+}
