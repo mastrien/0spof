@@ -697,4 +697,9 @@ fn test_desktop_ui_supports_multiple_activity_files() {
             && app_js.contains(r#"label: "AUD""#),
         "activityKind deve rotular documentos Office, ZIP e áudio na UI desktop"
     );
+    assert!(
+        app_js.contains(r#"label: { label: "TXT""#)
+            && app_js.contains(r#"else if (act.activity_type === "label")"#),
+        "app.js deve exibir rótulos mod/label como disponíveis offline"
+    );
 }

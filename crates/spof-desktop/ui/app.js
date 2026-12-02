@@ -1126,6 +1126,7 @@ function getActivityBadge(actType) {
     quiz: `<svg viewBox="0 0 24 24" width="13" height="13" stroke="currentColor" fill="none" stroke-width="2"><polyline points="9 11 12 14 22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg> <span>Questionário</span>`,
     page: `<svg viewBox="0 0 24 24" width="13" height="13" stroke="currentColor" fill="none" stroke-width="2"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg> <span>Página</span>`,
     book: `<svg viewBox="0 0 24 24" width="13" height="13" stroke="currentColor" fill="none" stroke-width="2"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg> <span>Livro</span>`,
+    label: `<svg viewBox="0 0 24 24" width="13" height="13" stroke="currentColor" fill="none" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg> <span>Nota</span>`,
   };
   return icons[actType] || `<svg viewBox="0 0 24 24" width="13" height="13" stroke="currentColor" fill="none" stroke-width="2"><circle cx="12" cy="12" r="10"/></svg> <span>${escapeHtml(actType)}</span>`;
 }
@@ -1149,6 +1150,7 @@ function activityKind(act, hasLocalFile, isVideo) {
     assign: { label: "TAR", cls: "k-task" },
     page: { label: "HTML", cls: "k-html" },
     book: { label: "LIV", cls: "k-html" },
+    label: { label: "TXT", cls: "k-html" },
     resource: { label: "ARQ", cls: "k-other" },
     folder: { label: "PST", cls: "k-other" },
     url: { label: "LNK", cls: "k-html" },
@@ -1397,6 +1399,8 @@ async function openCourseDetail(courseId) {
                         localFiles.length > 1
                           ? `<span class="chip ok">${localFiles.length} arquivos offline</span>`
                           : `<span class="chip ok">Disponível offline</span>`;
+                    } else if (act.activity_type === "label") {
+                      badgeHtml = `<span class="chip ok">Disponível offline</span>`;
                     } else {
                       badgeHtml = `<span class="chip mut" title="Ainda não baixado ou respondido apenas no Moodle">Só online</span>`;
                     }

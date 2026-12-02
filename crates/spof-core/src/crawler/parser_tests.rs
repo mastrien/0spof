@@ -228,3 +228,57 @@ fn test_parse_course_preserves_html_formatting_and_links() {
     assert!(desc.contains("<p>Leia o capítulo 2.</p>"));
     assert!(desc.contains("<ul><li>Tópico A</li><li>Tópico B</li></ul>"));
 }
+
+#[test]
+fn test_parse_moodle_labels_moodle3_moodle4_and_empty_spacer() {
+    let html = r#"
+        <html>
+            <li id="section-1" class="section" data-id="900">
+                <h3 class="sectionname">Unidade 1</h3>
+                <ul class="section">
+                    <li id="module-810" class="activity label modtype_label">
+                        <div class="mod-indent-outer">
+                            <div class="contentwithoutlink">
+                                <div class="no-overflow">
+                                    <p><strong>Atenção:</strong> A prova será na sala B2.</p>
+                                </div>
+                            </div>
+                        </div>
+                    </li>
+                    <li id="module-811" class="activity activity-wrapper label modtype_label" data-id="811">
+                        <div class="activity-item" data-activityname="Orientações da semana">
+                            <div class="activity-altcontent">
+                                <p>Veja também o <a href="https://moodle/mod/resource/view.php?id=999">roteiro principal</a>.</p>
+                            </div>
+                        </div>
+                    </li>
+                    <li id="module-812" class="activity label modtype_label">
+                        <div class="contentwithoutlink"><p>&nbsp;   </p></div>
+                    </li>
+                </ul>
+            </li>
+        </html>
+    "#;
+
+    let sections = parse_course_sections(html, 12);
+    assert_eq!(sections.len(), 1);
+    assert_eq!(sections[0].activities.len(), 2);
+
+    let l1 = &sections[0].activities[0];
+    assert_eq!(l1.id, 810);
+    assert_eq!(l1.activity_type, ActivityType::Other("label".to_string()));
+    assert_eq!(l1.url, None);
+    assert_eq!(l1.title, "Atenção: A prova será na sala B2.");
+    assert!(l1.description.as_deref().unwrap().contains("sala B2"));
+
+    let l2 = &sections[0].activities[1];
+    assert_eq!(l2.id, 811);
+    assert_eq!(l2.activity_type, ActivityType::Other("label".to_string()));
+    assert_eq!(l2.url, None);
+    assert_eq!(l2.title, "Orientações da semana");
+    assert!(l2
+        .description
+        .as_deref()
+        .unwrap()
+        .contains("roteiro principal"));
+}
