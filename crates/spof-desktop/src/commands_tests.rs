@@ -674,3 +674,15 @@ fn test_desktop_ui_integrates_pdf_viewer() {
         "app.js precisa abrir PDFs locais com o botão Ler PDF"
     );
 }
+
+#[test]
+fn test_desktop_ui_supports_multiple_activity_files() {
+    let app_js = include_str!("../ui/app.js");
+    assert!(
+        app_js.contains("function activityLocalFiles(")
+            && app_js.contains("act.files")
+            && app_js.contains("localFileButtonHtml(")
+            && app_js.contains("arquivos offline"),
+        "app.js precisa listar múltiplos arquivos offline por atividade usando act.files"
+    );
+}

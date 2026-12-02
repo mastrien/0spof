@@ -28,6 +28,17 @@ pub struct CourseDto {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ActivityFileDto {
+    pub id: i64,
+    pub label: String,
+    #[serde(default)]
+    pub source_url: Option<String>,
+    pub local_file_path: String,
+    #[serde(default)]
+    pub content_mime: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct ActivityDto {
     pub id: i64,
     pub section_id: i64,
@@ -39,6 +50,8 @@ pub struct ActivityDto {
     pub content_mime: Option<String>,
     pub due_date: Option<String>,
     pub is_submitted: bool,
+    #[serde(default)]
+    pub files: Vec<ActivityFileDto>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]

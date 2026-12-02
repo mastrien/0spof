@@ -126,7 +126,18 @@ pub fn extract_workaround_url(html: &str) -> Option<String> {
 }
 
 pub fn sanitize_filename(title: &str, activity_id: i64, extension: &str) -> String {
-    let safe_chars: String = title
+    let trimmed_title = title.trim();
+    let suffix = format!(".{extension}");
+    let stem = if !extension.is_empty()
+        && trimmed_title.len() >= suffix.len()
+        && trimmed_title[trimmed_title.len() - suffix.len()..].eq_ignore_ascii_case(&suffix)
+    {
+        &trimmed_title[..trimmed_title.len() - suffix.len()]
+    } else {
+        trimmed_title
+    };
+
+    let safe_chars: String = stem
         .chars()
         .map(|c| {
             if c.is_alphanumeric() || c == '-' || c == '_' {

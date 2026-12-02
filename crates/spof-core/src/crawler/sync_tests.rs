@@ -236,3 +236,39 @@ fn test_apply_forum_discussions_saves_announcements_and_pdf_attachments() {
     assert!(desc.contains("Confira as salas no anexo."));
     assert!(desc.contains("salas.pdf"));
 }
+
+#[test]
+fn test_order_attachments_pdf_first_and_distinct_titles() {
+    let links = vec![
+        AttachmentLink {
+            url: "https://moodle/a/anexo.png".into(),
+            label: "anexo.png".into(),
+        },
+        AttachmentLink {
+            url: "https://moodle/a/roteiro.pdf?forcedownload=1".into(),
+            label: "roteiro.pdf".into(),
+        },
+        AttachmentLink {
+            url: "https://moodle/b/anexo.png".into(),
+            label: "anexo.png".into(),
+        },
+    ];
+
+    let ordered = order_attachments_pdf_first(&links);
+    assert_eq!(
+        ordered.iter().map(|a| a.url.as_str()).collect::<Vec<_>>(),
+        vec![
+            "https://moodle/a/roteiro.pdf?forcedownload=1",
+            "https://moodle/a/anexo.png",
+            "https://moodle/b/anexo.png",
+        ]
+    );
+
+    let mut used = std::collections::HashSet::new();
+    let t1 = distinct_attachment_title(&ordered[0].label, &ordered[0].url, "Tarefa", &mut used);
+    let t2 = distinct_attachment_title(&ordered[1].label, &ordered[1].url, "Tarefa", &mut used);
+    let t3 = distinct_attachment_title(&ordered[2].label, &ordered[2].url, "Tarefa", &mut used);
+    assert_eq!(t1, "roteiro");
+    assert_eq!(t2, "anexo");
+    assert_eq!(t3, "anexo_2");
+}

@@ -66,6 +66,13 @@ pub async fn execute_tool(
             let sections = database
                 .get_sections_by_course(course_id)
                 .map_err(|e| e.to_string())?;
+            let act_ids: Vec<i64> = sections
+                .iter()
+                .flat_map(|s| s.activities.iter().map(|a| a.id))
+                .collect();
+            let files_map = database
+                .get_activity_files_map(&act_ids)
+                .map_err(|e| e.to_string())?;
             let mut result = Vec::new();
 
             for section in sections {
@@ -73,15 +80,32 @@ pub async fn execute_tool(
                     "section_id": section.id,
                     "name": section.name,
                     "summary": section.summary,
-                    "activities": section.activities.into_iter().map(|activity| json!({
-                        "id": activity.id,
-                        "title": activity.title,
-                        "type": activity.activity_type.as_str(),
-                        "url": activity.url,
-                        "description": activity.description,
-                        "local_file_path": activity.local_file_path,
-                        "content_mime": activity.content_mime,
-                    })).collect::<Vec<_>>()
+                    "activities": section.activities.into_iter().map(|activity| {
+                        let files = files_map
+                            .get(&activity.id)
+                            .map(|list| {
+                                list.iter()
+                                    .map(|f| json!({
+                                        "id": f.id,
+                                        "label": f.label,
+                                        "source_url": f.source_url,
+                                        "local_file_path": f.local_file_path,
+                                        "content_mime": f.content_mime,
+                                    }))
+                                    .collect::<Vec<_>>()
+                            })
+                            .unwrap_or_default();
+                        json!({
+                            "id": activity.id,
+                            "title": activity.title,
+                            "type": activity.activity_type.as_str(),
+                            "url": activity.url,
+                            "description": activity.description,
+                            "local_file_path": activity.local_file_path,
+                            "content_mime": activity.content_mime,
+                            "files": files,
+                        })
+                    }).collect::<Vec<_>>()
                 }));
             }
 

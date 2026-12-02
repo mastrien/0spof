@@ -1,9 +1,10 @@
 use super::Database;
-use crate::error::Result;
-use crate::models::{Activity, ActivityType, Course, Section};
+use crate::error::{Result, SpofError};
+use crate::models::{Activity, ActivityFile, ActivityType, Course, Section};
 use chrono::{DateTime, Utc};
 use rusqlite::{params, params_from_iter, Row};
 use std::collections::HashMap;
+use std::path::Path;
 
 /// Ids por consulta em `get_activity_due_dates` (abaixo do limite de variáveis do SQLite).
 pub(crate) const DUE_DATES_BATCH: usize = 500;
@@ -54,6 +55,29 @@ fn map_activity_row(row: &Row) -> rusqlite::Result<Activity> {
         }),
         is_submitted: is_submitted_flag == 1,
     })
+}
+
+fn map_activity_file_row(row: &Row) -> rusqlite::Result<ActivityFile> {
+    Ok(ActivityFile {
+        id: Some(row.get(0)?),
+        activity_id: row.get(1)?,
+        label: row.get(2)?,
+        source_url: row.get(3)?,
+        local_file_path: row.get(4)?,
+        content_mime: row.get(5)?,
+    })
+}
+
+fn default_file_label(local_file_path: &str, fallback_title: Option<&str>) -> String {
+    if let Some(title) = fallback_title.map(str::trim).filter(|t| !t.is_empty()) {
+        return title.to_string();
+    }
+    Path::new(local_file_path)
+        .file_name()
+        .and_then(|n| n.to_str())
+        .filter(|n| !n.is_empty())
+        .unwrap_or("Anexo")
+        .to_string()
 }
 
 impl Database {
@@ -203,6 +227,24 @@ impl Database {
                 if activity.is_submitted { 1 } else { 0 },
             ],
         )?;
+        if let Some(ref local_path) = activity.local_file_path {
+            if !local_path.trim().is_empty() {
+                let label = default_file_label(local_path, Some(&activity.title));
+                connection.execute(
+                    r#"
+                    INSERT OR IGNORE INTO activity_files (activity_id, label, source_url, local_file_path, content_mime)
+                    VALUES (?1, ?2, ?3, ?4, ?5)
+                    "#,
+                    params![
+                        activity.id,
+                        label,
+                        activity.url,
+                        local_path,
+                        activity.content_mime,
+                    ],
+                )?;
+            }
+        }
         Ok(())
     }
 
@@ -266,7 +308,144 @@ impl Database {
             "UPDATE activities SET local_file_path = ?2, content_mime = ?3 WHERE id = ?1",
             params![activity_id, local_file_path, content_mime],
         )?;
+        if !local_file_path.trim().is_empty() {
+            let meta: Option<(String, Option<String>)> = connection
+                .query_row(
+                    "SELECT title, url FROM activities WHERE id = ?1",
+                    params![activity_id],
+                    |row| Ok((row.get(0)?, row.get(1)?)),
+                )
+                .ok();
+            let (title_opt, source_url) = match meta {
+                Some((t, u)) => (Some(t), u),
+                None => (None, None),
+            };
+            let label = default_file_label(local_file_path, title_opt.as_deref());
+            connection.execute(
+                r#"
+                INSERT INTO activity_files (activity_id, label, source_url, local_file_path, content_mime)
+                VALUES (?1, ?2, ?3, ?4, ?5)
+                ON CONFLICT(activity_id, local_file_path) DO UPDATE SET
+                    label = excluded.label,
+                    source_url = COALESCE(excluded.source_url, activity_files.source_url),
+                    content_mime = COALESCE(excluded.content_mime, activity_files.content_mime)
+                "#,
+                params![
+                    activity_id,
+                    label,
+                    source_url,
+                    local_file_path,
+                    (!content_mime.is_empty()).then_some(content_mime),
+                ],
+            )?;
+        }
         Ok(())
+    }
+
+    // --- Activity Files (N:1) ---
+
+    pub fn upsert_activity_file(&self, file: &ActivityFile) -> Result<i64> {
+        let path = file.local_file_path.trim();
+        if path.is_empty() {
+            return Err(SpofError::Validation(
+                "local_file_path não pode estar vazio".to_string(),
+            ));
+        }
+        let label = default_file_label(path, Some(&file.label));
+        let connection = self.conn.lock().unwrap();
+        connection.execute(
+            r#"
+            INSERT INTO activity_files (activity_id, label, source_url, local_file_path, content_mime)
+            VALUES (?1, ?2, ?3, ?4, ?5)
+            ON CONFLICT(activity_id, local_file_path) DO UPDATE SET
+                label = excluded.label,
+                source_url = COALESCE(excluded.source_url, activity_files.source_url),
+                content_mime = COALESCE(excluded.content_mime, activity_files.content_mime)
+            "#,
+            params![
+                file.activity_id,
+                label,
+                file.source_url,
+                path,
+                file.content_mime,
+            ],
+        )?;
+        // Espelha o 1º arquivo em `activities.local_file_path` para compatibilidade 1:1 (Android/snapshots)
+        connection.execute(
+            r#"
+            UPDATE activities
+            SET local_file_path = ?2,
+                content_mime = COALESCE(?3, content_mime)
+            WHERE id = ?1 AND (local_file_path IS NULL OR local_file_path = '')
+            "#,
+            params![file.activity_id, path, file.content_mime],
+        )?;
+        let id: i64 = connection.query_row(
+            "SELECT id FROM activity_files WHERE activity_id = ?1 AND local_file_path = ?2",
+            params![file.activity_id, path],
+            |row| row.get(0),
+        )?;
+        Ok(id)
+    }
+
+    pub fn get_activity_files(&self, activity_id: i64) -> Result<Vec<ActivityFile>> {
+        let connection = self.conn.lock().unwrap();
+        let mut statement = connection.prepare(
+            r#"
+            SELECT id, activity_id, label, source_url, local_file_path, content_mime
+            FROM activity_files
+            WHERE activity_id = ?1
+            ORDER BY id ASC
+            "#,
+        )?;
+        let rows = statement.query_map(params![activity_id], map_activity_file_row)?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(row?);
+        }
+        Ok(out)
+    }
+
+    pub fn get_activity_files_map(
+        &self,
+        activity_ids: &[i64],
+    ) -> Result<HashMap<i64, Vec<ActivityFile>>> {
+        let mut map: HashMap<i64, Vec<ActivityFile>> = HashMap::new();
+        if activity_ids.is_empty() {
+            return Ok(map);
+        }
+        let connection = self.conn.lock().unwrap();
+        for chunk in activity_ids.chunks(DUE_DATES_BATCH.max(1)) {
+            let placeholders = vec!["?"; chunk.len()].join(",");
+            let mut statement = connection.prepare(&format!(
+                "SELECT id, activity_id, label, source_url, local_file_path, content_mime \
+                 FROM activity_files WHERE activity_id IN ({placeholders}) ORDER BY activity_id ASC, id ASC"
+            ))?;
+            let rows =
+                statement.query_map(params_from_iter(chunk.iter()), map_activity_file_row)?;
+            for row in rows {
+                let file = row?;
+                map.entry(file.activity_id).or_default().push(file);
+            }
+        }
+        Ok(map)
+    }
+
+    pub fn list_all_activity_files(&self) -> Result<Vec<ActivityFile>> {
+        let connection = self.conn.lock().unwrap();
+        let mut statement = connection.prepare(
+            r#"
+            SELECT id, activity_id, label, source_url, local_file_path, content_mime
+            FROM activity_files
+            ORDER BY activity_id ASC, id ASC
+            "#,
+        )?;
+        let rows = statement.query_map([], map_activity_file_row)?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(row?);
+        }
+        Ok(out)
     }
 
     pub fn update_activity_url(&self, activity_id: i64, url: &str) -> Result<()> {

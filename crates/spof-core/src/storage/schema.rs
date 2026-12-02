@@ -55,6 +55,16 @@ pub(crate) fn initialize_schema(connection: &Connection) -> Result<()> {
             created_at TEXT NOT NULL,
             updated_at TEXT NOT NULL
         );
+
+        CREATE TABLE IF NOT EXISTS activity_files (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            activity_id INTEGER NOT NULL REFERENCES activities(id) ON DELETE CASCADE,
+            label TEXT NOT NULL,
+            source_url TEXT,
+            local_file_path TEXT NOT NULL,
+            content_mime TEXT,
+            UNIQUE(activity_id, local_file_path)
+        );
         "#,
     )?;
 
@@ -70,12 +80,18 @@ pub(crate) fn initialize_schema(connection: &Connection) -> Result<()> {
     );
     let _ = connection.execute("ALTER TABLE activities ADD COLUMN content_mime TEXT;", []);
 
-    // Create indices after migrations ensure all columns exist
+    // Create indices after migrations ensure all columns exist and backfill legacy 1:1 files
     connection.execute_batch(
         r#"
         CREATE INDEX IF NOT EXISTS idx_activities_due_date ON activities(due_date);
         CREATE INDEX IF NOT EXISTS idx_outbox_status ON outbox_items(status);
         CREATE INDEX IF NOT EXISTS idx_courses_muted ON courses(is_muted);
+        CREATE INDEX IF NOT EXISTS idx_activity_files_activity_id ON activity_files(activity_id);
+
+        INSERT OR IGNORE INTO activity_files (activity_id, label, source_url, local_file_path, content_mime)
+        SELECT id, title, url, local_file_path, content_mime
+        FROM activities
+        WHERE local_file_path IS NOT NULL AND local_file_path != '';
         "#,
     )?;
 

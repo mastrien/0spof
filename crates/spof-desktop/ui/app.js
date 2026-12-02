@@ -55,20 +55,41 @@ async function ensureOpenCaps() {
 
 const UNSUPPORTED_FILE_TEXT = "Este tipo de arquivo não pode ser aberto pelo app";
 
-function localFileButtonHtml(path) {
+function activityLocalFiles(act) {
+  if (act && Array.isArray(act.files) && act.files.length > 0) {
+    const valid = act.files.filter((f) => f && f.local_file_path && f.local_file_path.length > 0);
+    if (valid.length > 0) return valid;
+  }
+  if (act && act.local_file_path && act.local_file_path.length > 0) {
+    return [{ label: "", local_file_path: act.local_file_path, content_mime: act.content_mime }];
+  }
+  return [];
+}
+
+function shortFileLabel(label, maxLen = 28) {
+  const s = String(label || "").trim();
+  if (s.length <= maxLen) return s;
+  return `${s.slice(0, maxLen - 1).trimEnd()}…`;
+}
+
+function localFileButtonHtml(path, label) {
   const caps = window.SpofOfflineCaps;
   const kind = caps ? caps.classifyLocalFile(path, openCaps) : "open";
   const icon = `<svg viewBox="0 0 24 24" width="13" height="13" stroke="currentColor" fill="none" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>`;
+  const rawLabel = String(label || "").trim();
+  const suffix = rawLabel ? ` · ${escapeHtml(shortFileLabel(rawLabel))}` : "";
+  const titleAttr = rawLabel ? ` title="${escapeHtml(rawLabel)}"` : "";
   if (kind === "view") {
-    return `<button class="btn btn-secondary btn-view-offline" type="button" data-target="${escapeHtml(path)}">${icon}Ver offline</button>`;
+    return `<button class="btn btn-secondary btn-view-offline" type="button" data-target="${escapeHtml(path)}"${titleAttr}>${icon}Ver offline${suffix}</button>`;
   }
   if (kind === "unsupported") {
-    return `<button class="btn btn-secondary is-unavailable" type="button" aria-disabled="true" title="${UNSUPPORTED_FILE_TEXT}" aria-label="Cópia offline indisponível. ${UNSUPPORTED_FILE_TEXT}">${icon}Cópia offline indisponível</button>`;
+    return `<button class="btn btn-secondary is-unavailable" type="button" aria-disabled="true" title="${UNSUPPORTED_FILE_TEXT}" aria-label="Cópia offline indisponível. ${UNSUPPORTED_FILE_TEXT}">${icon}Cópia offline indisponível${suffix}</button>`;
   }
   if (caps && typeof caps.isPdfFile === "function" && caps.isPdfFile(path)) {
-    return `<button class="btn btn-secondary btn-view-pdf" type="button" data-target="${escapeHtml(path)}">${icon}Ler PDF</button>`;
+    return `<button class="btn btn-secondary btn-view-pdf" type="button" data-target="${escapeHtml(path)}"${titleAttr}>${icon}Ler PDF${suffix}</button>`;
   }
-  return `<button class="btn btn-secondary btn-open-local" data-target="${escapeHtml(path)}">${icon}Abrir cópia offline</button>`;
+  const openText = rawLabel ? `Abrir${suffix}` : "Abrir cópia offline";
+  return `<button class="btn btn-secondary btn-open-local" data-target="${escapeHtml(path)}"${titleAttr}>${icon}${openText}</button>`;
 }
 
 function escapeHtml(str) {
@@ -691,7 +712,7 @@ function offlineFileStats() {
   for (const a of state.activities.values()) {
     if (a.activity_type === "resource") {
       total++;
-      if (a.local_file_path) downloaded++;
+      if (activityLocalFiles(a).length > 0) downloaded++;
     }
   }
   return { total, downloaded, missing: total - downloaded };
@@ -1110,11 +1131,24 @@ function getActivityBadge(actType) {
 
 // Ícone/rótulo do tipo de recurso na lista de atividades da disciplina.
 function activityKind(act, hasLocalFile, isVideo) {
+  const files = activityLocalFiles(act);
   const mime = act.content_mime || "";
   const path = (act.local_file_path || act.url || "").toLowerCase();
-  if (mime === "application/pdf" || /\.pdf(\?|$)/.test(path)) return { label: "PDF", cls: "k-pdf" };
+  const hasPdf =
+    mime === "application/pdf" ||
+    /\.pdf(\?|$)/.test(path) ||
+    files.some((f) => f.content_mime === "application/pdf" || /\.pdf(\?|$)/i.test(f.local_file_path));
+  if (hasPdf) return { label: "PDF", cls: "k-pdf" };
   if (isVideo) return { label: "VÍD", cls: "k-vid" };
-  if (mime.startsWith("image/") || /\.(png|jpe?g|gif|svg|webp)(\?|$)/.test(path)) return { label: "IMG", cls: "k-img" };
+  const hasImg =
+    mime.startsWith("image/") ||
+    /\.(png|jpe?g|gif|svg|webp)(\?|$)/.test(path) ||
+    files.some(
+      (f) =>
+        (f.content_mime && f.content_mime.startsWith("image/")) ||
+        /\.(png|jpe?g|gif|svg|webp)(\?|$)/i.test(f.local_file_path)
+    );
+  if (hasImg) return { label: "IMG", cls: "k-img" };
   const byType = {
     assign: { label: "TAR", cls: "k-task" },
     page: { label: "HTML", cls: "k-html" },
@@ -1181,7 +1215,7 @@ async function openCourseDetail(courseId) {
     const offlineChip = document.getElementById("course-detail-offline");
     if (offlineChip) {
       const files = sections.flatMap((x) => x.activities || []).filter((a) => a.activity_type === "resource");
-      const missing = files.filter((a) => !a.local_file_path).length;
+      const missing = files.filter((a) => activityLocalFiles(a).length === 0).length;
       offlineChip.style.display = "inline-flex";
       if (files.length === 0) {
         offlineChip.style.display = "none";
@@ -1253,7 +1287,8 @@ async function openCourseDetail(courseId) {
                     const descHtml = act.description
                       ? `<div class="activity-description">${moodleHtml(act.description)}</div>`
                       : "";
-                    const hasLocalFile = act.local_file_path && act.local_file_path.length > 0;
+                    const localFiles = activityLocalFiles(act);
+                    const hasLocalFile = localFiles.length > 0;
                     const isVideo =
                       (act.content_mime && act.content_mime.startsWith("video/")) ||
                       (act.url && /\.(mp4|webm|mkv)(\?|$)/i.test(act.url));
@@ -1269,7 +1304,18 @@ async function openCourseDetail(courseId) {
                     }
 
                     if (hasLocalFile) {
-                      actionsHtml += localFileButtonHtml(act.local_file_path);
+                      const useLabels = localFiles.length > 1;
+                      actionsHtml += localFiles
+                        .map((f) => {
+                          const label = useLabels
+                            ? f.label ||
+                              (window.SpofOfflineCaps
+                                ? window.SpofOfflineCaps.fileName(f.local_file_path)
+                                : f.local_file_path)
+                            : "";
+                          return localFileButtonHtml(f.local_file_path, label);
+                        })
+                        .join("");
                     } else if (isVideo) {
                       actionsHtml += `
                         <button class="btn btn-secondary btn-download-media" data-act-id="${act.id}" data-video="true">
@@ -1324,7 +1370,10 @@ async function openCourseDetail(courseId) {
                         badgeHtml = `<span class="chip warn">Pendente</span>`;
                       }
                     } else if (hasLocalFile) {
-                      badgeHtml = `<span class="chip ok">Disponível offline</span>`;
+                      badgeHtml =
+                        localFiles.length > 1
+                          ? `<span class="chip ok">${localFiles.length} arquivos offline</span>`
+                          : `<span class="chip ok">Disponível offline</span>`;
                     } else {
                       badgeHtml = `<span class="chip mut" title="Ainda não baixado ou respondido apenas no Moodle">Só online</span>`;
                     }

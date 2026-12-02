@@ -15,10 +15,11 @@ use crate::storage::{
     Database, ImportSummary,
 };
 use dto::{
-    ActivityDto, CourseDto, CourseExportPreviewDto, EnqueueResultDto, ExportItemPreviewDto,
-    ExportSectionPreviewDto, ImportSummaryDto, OutboxItemDto, ProofDto, SectionDto, SyncSummaryDto,
-    SystemStatusDto, UpcomingDeadlineDto,
+    ActivityDto, ActivityFileDto, CourseDto, CourseExportPreviewDto, EnqueueResultDto,
+    ExportItemPreviewDto, ExportSectionPreviewDto, ImportSummaryDto, OutboxItemDto, ProofDto,
+    SectionDto, SyncSummaryDto, SystemStatusDto, UpcomingDeadlineDto,
 };
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 fn err<E: ToString>(e: E) -> String {
@@ -95,6 +96,11 @@ pub fn set_course_muted(database: &Database, course_id: i64, is_muted: bool) -> 
 
 pub fn course_details(database: &Database, course_id: i64) -> Result<Vec<SectionDto>, String> {
     let sections = database.get_sections_by_course(course_id).map_err(err)?;
+    let act_ids: Vec<i64> = sections
+        .iter()
+        .flat_map(|sec| sec.activities.iter().map(|act| act.id))
+        .collect();
+    let files_map = database.get_activity_files_map(&act_ids).map_err(err)?;
     Ok(sections
         .into_iter()
         .map(|sec| SectionDto {
@@ -105,17 +111,34 @@ pub fn course_details(database: &Database, course_id: i64) -> Result<Vec<Section
             activities: sec
                 .activities
                 .into_iter()
-                .map(|act| ActivityDto {
-                    id: act.id,
-                    section_id: act.section_id,
-                    title: act.title,
-                    activity_type: act.activity_type.as_str().to_string(),
-                    url: act.url,
-                    description: act.description,
-                    local_file_path: act.local_file_path,
-                    content_mime: act.content_mime,
-                    due_date: act.due_date.map(|dt| dt.to_rfc3339()),
-                    is_submitted: act.is_submitted,
+                .map(|act| {
+                    let files = files_map
+                        .get(&act.id)
+                        .map(|list| {
+                            list.iter()
+                                .map(|f| ActivityFileDto {
+                                    id: f.id.unwrap_or(0),
+                                    label: f.label.clone(),
+                                    source_url: f.source_url.clone(),
+                                    local_file_path: f.local_file_path.clone(),
+                                    content_mime: f.content_mime.clone(),
+                                })
+                                .collect()
+                        })
+                        .unwrap_or_default();
+                    ActivityDto {
+                        id: act.id,
+                        section_id: act.section_id,
+                        title: act.title,
+                        activity_type: act.activity_type.as_str().to_string(),
+                        url: act.url,
+                        description: act.description,
+                        local_file_path: act.local_file_path,
+                        content_mime: act.content_mime,
+                        due_date: act.due_date.map(|dt| dt.to_rfc3339()),
+                        is_submitted: act.is_submitted,
+                        files,
+                    }
                 })
                 .collect(),
         })
@@ -324,6 +347,12 @@ pub fn course_export_preview(
         .map_err(err)?
         .ok_or_else(|| format!("Disciplina #{course_id} não encontrada"))?;
     let sections = database.get_sections_by_course(course_id).map_err(err)?;
+    let act_ids: Vec<i64> = sections
+        .iter()
+        .flat_map(|s| s.activities.iter().map(|a| a.id))
+        .collect();
+    let files_map: HashMap<i64, Vec<crate::models::ActivityFile>> =
+        database.get_activity_files_map(&act_ids).map_err(err)?;
     let today = chrono::Utc::now().format("%Y-%m-%d").to_string();
     let suggested_filename = suggested_course_export_filename(&course, &today);
 
@@ -339,20 +368,59 @@ pub fn course_export_preview(
                 .into_iter()
                 .map(|act| {
                     let is_material = is_material_activity(&act);
-                    let is_pdf = is_pdf_activity(&act);
-                    let file_meta = act.local_file_path.as_deref().and_then(|p| {
-                        let path = Path::new(p);
-                        std::fs::metadata(path)
-                            .ok()
-                            .filter(|m| m.is_file())
-                            .map(|m| {
-                                let name = path
-                                    .file_name()
-                                    .and_then(|n| n.to_str())
-                                    .map(str::to_string);
-                                (name, m.len())
-                            })
+                    let act_files = files_map.get(&act.id);
+                    let has_pdf_in_files = act_files.is_some_and(|list| {
+                        list.iter().any(|f| {
+                            f.content_mime
+                                .as_deref()
+                                .is_some_and(|m| m.eq_ignore_ascii_case("application/pdf"))
+                                || f.local_file_path.to_ascii_lowercase().ends_with(".pdf")
+                        })
                     });
+                    let is_pdf = is_pdf_activity(&act) || has_pdf_in_files;
+
+                    let mut seen_paths = HashSet::new();
+                    let mut candidate_paths: Vec<&str> = Vec::new();
+                    if let Some(list) = act_files {
+                        for f in list {
+                            if !f.local_file_path.is_empty()
+                                && seen_paths.insert(f.local_file_path.as_str())
+                            {
+                                candidate_paths.push(f.local_file_path.as_str());
+                            }
+                        }
+                    }
+                    if let Some(ref p) = act.local_file_path {
+                        if !p.is_empty() && seen_paths.insert(p.as_str()) {
+                            candidate_paths.push(p.as_str());
+                        }
+                    }
+
+                    let mut existing_names: Vec<String> = Vec::new();
+                    let mut total_bytes: u64 = 0;
+                    for p in candidate_paths {
+                        let path = Path::new(p);
+                        if let Ok(meta) = std::fs::metadata(path) {
+                            if meta.is_file() {
+                                total_bytes += meta.len();
+                                if let Some(name) = path.file_name().and_then(|n| n.to_str()) {
+                                    existing_names.push(name.to_string());
+                                }
+                            }
+                        }
+                    }
+
+                    let has_local_file = !existing_names.is_empty();
+                    let file_name = if existing_names.len() > 1 {
+                        Some(format!(
+                            "{} (+{})",
+                            existing_names[0],
+                            existing_names.len() - 1
+                        ))
+                    } else {
+                        existing_names.into_iter().next()
+                    };
+                    let file_size_bytes = has_local_file.then_some(total_bytes);
 
                     ExportItemPreviewDto {
                         id: act.id,
@@ -362,9 +430,9 @@ pub fn course_export_preview(
                         is_material,
                         selected_by_default: is_material,
                         is_pdf,
-                        has_local_file: file_meta.is_some(),
-                        file_name: file_meta.as_ref().and_then(|(n, _)| n.clone()),
-                        file_size_bytes: file_meta.map(|(_, len)| len),
+                        has_local_file,
+                        file_name,
+                        file_size_bytes,
                         content_mime: act.content_mime,
                         url: act.url,
                         due_date: act.due_date.map(|dt| dt.to_rfc3339()),
@@ -659,5 +727,49 @@ mod tests {
             .unwrap();
         assert!(outbox_items(&db).is_err());
         assert!(outbox_history(&db).is_err());
+    }
+
+    #[test]
+    fn course_details_and_export_preview_include_multiple_activity_files() {
+        use crate::models::ActivityFile;
+
+        let dir = tempfile::TempDir::new().unwrap();
+        let img = dir.path().join("501_fig.png");
+        let pdf = dir.path().join("501_spec.pdf");
+        std::fs::write(&img, vec![0u8; 300]).unwrap();
+        std::fs::write(&pdf, b"%PDF-1.4\nhello").unwrap();
+
+        let db = Database::open_in_memory().unwrap();
+        seed_course_with_assign(&db, 501, Utc::now() + Duration::days(2));
+        db.upsert_activity_file(&ActivityFile {
+            id: None,
+            activity_id: 501,
+            label: "fig.png".into(),
+            source_url: None,
+            local_file_path: img.to_string_lossy().to_string(),
+            content_mime: Some("image/png".into()),
+        })
+        .unwrap();
+        db.upsert_activity_file(&ActivityFile {
+            id: None,
+            activity_id: 501,
+            label: "spec.pdf".into(),
+            source_url: None,
+            local_file_path: pdf.to_string_lossy().to_string(),
+            content_mime: Some("application/pdf".into()),
+        })
+        .unwrap();
+
+        let sections = course_details(&db, 1).unwrap();
+        assert_eq!(sections[0].activities[0].files.len(), 2);
+        assert_eq!(sections[0].activities[0].files[0].label, "fig.png");
+        assert_eq!(sections[0].activities[0].files[1].label, "spec.pdf");
+
+        let preview = course_export_preview(&db, 1).unwrap();
+        let item = &preview.sections[0].items[0];
+        assert!(item.has_local_file);
+        assert!(item.is_pdf);
+        assert_eq!(item.file_size_bytes, Some(314));
+        assert_eq!(item.file_name.as_deref(), Some("501_fig.png (+1)"));
     }
 }

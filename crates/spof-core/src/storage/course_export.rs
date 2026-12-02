@@ -1,6 +1,6 @@
 use super::{BackupData, BundledFile, Database, ImportSummary};
 use crate::error::{Result, SpofError};
-use crate::models::{Activity, ActivityType, Course, Section};
+use crate::models::{Activity, ActivityFile, ActivityType, Course, Section};
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
@@ -299,6 +299,17 @@ impl Database {
             selection.include_section_ids.iter().copied().collect();
 
         let sections = self.get_sections_by_course(selection.course_id)?;
+        let selected_ids: Vec<i64> = sections
+            .iter()
+            .flat_map(|s| s.activities.iter())
+            .filter(|a| selected_act_ids.contains(&a.id))
+            .map(|a| a.id)
+            .collect();
+        let files_map = if selection.include_files {
+            self.get_activity_files_map(&selected_ids)?
+        } else {
+            HashMap::new()
+        };
 
         let mut exported_sections: Vec<Section> = Vec::new();
         let mut exported_activities: Vec<Activity> = Vec::new();
@@ -326,34 +337,58 @@ impl Database {
 
             for mut act in chosen_activities {
                 if selection.include_files {
-                    if let Some(ref local_path_str) = act.local_file_path {
-                        let local_path = Path::new(local_path_str);
-                        if !local_path_str.is_empty() && local_path.is_file() {
-                            let bytes = std::fs::read(local_path)?;
-                            let orig_name = local_path
-                                .file_name()
-                                .and_then(|n| n.to_str())
-                                .unwrap_or("");
-                            let file_name = prefixed_activity_filename(act.id, orig_name);
-                            let archive_path = unique_archive_path(
-                                &mut used_archive_paths,
-                                &archive_dir,
-                                &file_name,
-                            );
-
-                            let options = SimpleFileOptions::default()
-                                .compression_method(compression_for_filename(&file_name));
-                            zip.start_file(&archive_path, options).map_err(zip_err)?;
-                            zip.write_all(&bytes)?;
-
-                            bundled_files.push(BundledFile {
-                                activity_id: act.id,
-                                archive_path,
-                                file_name,
-                                content_mime: act.content_mime.clone(),
-                                size_bytes: bytes.len() as u64,
-                            });
+                    let mut seen_paths: HashSet<String> = HashSet::new();
+                    let mut sources: Vec<(String, String, Option<String>)> = Vec::new();
+                    if let Some(files) = files_map.get(&act.id) {
+                        for f in files {
+                            if !f.local_file_path.is_empty()
+                                && seen_paths.insert(f.local_file_path.clone())
+                            {
+                                sources.push((
+                                    f.label.clone(),
+                                    f.local_file_path.clone(),
+                                    f.content_mime.clone(),
+                                ));
+                            }
                         }
+                    }
+                    if let Some(ref local_path_str) = act.local_file_path {
+                        if !local_path_str.is_empty() && seen_paths.insert(local_path_str.clone()) {
+                            sources.push((
+                                act.title.clone(),
+                                local_path_str.clone(),
+                                act.content_mime.clone(),
+                            ));
+                        }
+                    }
+
+                    for (label, local_path_str, content_mime) in sources {
+                        let local_path = Path::new(&local_path_str);
+                        if !local_path.is_file() {
+                            continue;
+                        }
+                        let bytes = std::fs::read(local_path)?;
+                        let orig_name = local_path
+                            .file_name()
+                            .and_then(|n| n.to_str())
+                            .unwrap_or("");
+                        let file_name = prefixed_activity_filename(act.id, orig_name);
+                        let archive_path =
+                            unique_archive_path(&mut used_archive_paths, &archive_dir, &file_name);
+
+                        let options = SimpleFileOptions::default()
+                            .compression_method(compression_for_filename(&file_name));
+                        zip.start_file(&archive_path, options).map_err(zip_err)?;
+                        zip.write_all(&bytes)?;
+
+                        bundled_files.push(BundledFile {
+                            activity_id: act.id,
+                            archive_path,
+                            file_name,
+                            label: Some(label),
+                            content_mime,
+                            size_bytes: bytes.len() as u64,
+                        });
                     }
                 }
 
@@ -424,7 +459,8 @@ impl Database {
 
         let backup: BackupData = serde_json::from_str(&manifest_json)?;
 
-        let mut extracted_files: HashMap<i64, (String, Option<String>)> = HashMap::new();
+        let mut extracted_files: HashMap<i64, Vec<(String, String, Option<String>)>> =
+            HashMap::new();
         let mut used_dest_names: HashSet<String> = HashSet::new();
         let mut files_imported = 0usize;
 
@@ -450,13 +486,18 @@ impl Database {
                 let dest_path = cache_dir.join(dest_name);
                 std::fs::write(&dest_path, &file_bytes)?;
 
-                extracted_files.insert(
-                    bundled.activity_id,
-                    (
+                let label = bundled
+                    .label
+                    .clone()
+                    .unwrap_or_else(|| bundled.file_name.clone());
+                extracted_files
+                    .entry(bundled.activity_id)
+                    .or_default()
+                    .push((
+                        label,
                         dest_path.to_string_lossy().to_string(),
                         bundled.content_mime.clone(),
-                    ),
-                );
+                    ));
                 files_imported += 1;
             }
         }
@@ -470,13 +511,26 @@ impl Database {
         for activity in &backup.activities {
             let mut act = activity.clone();
             act.local_file_path = None;
-            if let Some((path_str, mime)) = extracted_files.get(&act.id) {
-                act.local_file_path = Some(path_str.clone());
-                if mime.is_some() {
-                    act.content_mime = mime.clone();
+            let act_files = extracted_files.get(&act.id);
+            if let Some(first) = act_files.and_then(|list| list.first()) {
+                act.local_file_path = Some(first.1.clone());
+                if first.2.is_some() {
+                    act.content_mime = first.2.clone();
                 }
             }
             self.upsert_activity(&act)?;
+            if let Some(list) = act_files {
+                for (label, path_str, mime) in list {
+                    self.upsert_activity_file(&ActivityFile {
+                        id: None,
+                        activity_id: act.id,
+                        label: label.clone(),
+                        source_url: act.url.clone(),
+                        local_file_path: path_str.clone(),
+                        content_mime: mime.clone(),
+                    })?;
+                }
+            }
         }
         for item in &backup.outbox_items {
             let _ = self.insert_outbox_item(item)?;
