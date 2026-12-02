@@ -6,7 +6,7 @@
 use super::dto::{StorageInfoDto, SyncChangeDto, SyncReportDto, SyncSummaryDto};
 use crate::storage::Database;
 use chrono::{DateTime, Utc};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 pub const LAST_SYNC_REPORT_KEY: &str = "last_sync_report";
 /// Quantas novidades detalhadas guardar; o total real vai em `changes_total`.
@@ -31,8 +31,17 @@ fn is_material_type(t: &str) -> bool {
 /// Propaga erros de leitura: um banco ilegível não pode virar "tudo novo" no diff.
 pub fn snapshot(database: &Database) -> Result<Snapshot, String> {
     let mut snap = Snapshot::new();
+    let file_act_ids: HashSet<i64> = database
+        .list_all_activity_files()
+        .map_err(|e| e.to_string())?
+        .into_iter()
+        .filter(|f| !f.local_file_path.trim().is_empty())
+        .map(|f| f.activity_id)
+        .collect();
     for row in database.list_activity_index().map_err(|e| e.to_string())? {
         let act = row.activity;
+        let has_file =
+            act.local_file_path.is_some_and(|p| !p.is_empty()) || file_act_ids.contains(&act.id);
         snap.insert(
             act.id,
             ActivitySnap {
@@ -40,7 +49,7 @@ pub fn snapshot(database: &Database) -> Result<Snapshot, String> {
                 activity_type: act.activity_type.as_str().to_string(),
                 course_short: row.course_short,
                 due_date: act.due_date,
-                has_file: act.local_file_path.is_some_and(|p| !p.is_empty()),
+                has_file,
             },
         );
     }
@@ -192,15 +201,28 @@ pub fn finish_sync(
 /// Espaço usado: banco SQLite (páginas alocadas) + arquivos baixados referenciados pelas atividades.
 pub fn storage_info(database: &Database) -> Result<StorageInfoDto, String> {
     let database_bytes = database.database_size_bytes().map_err(|e| e.to_string())?;
-    let mut files_bytes = 0u64;
-    let mut files_count = 0usize;
+    let mut unique_paths: HashSet<String> = HashSet::new();
+    for f in database
+        .list_all_activity_files()
+        .map_err(|e| e.to_string())?
+    {
+        if !f.local_file_path.is_empty() {
+            unique_paths.insert(f.local_file_path);
+        }
+    }
     for row in database.list_activity_index().map_err(|e| e.to_string())? {
         if let Some(path) = row.activity.local_file_path.filter(|p| !p.is_empty()) {
-            if let Ok(meta) = std::fs::metadata(&path) {
-                if meta.is_file() {
-                    files_bytes += meta.len();
-                    files_count += 1;
-                }
+            unique_paths.insert(path);
+        }
+    }
+
+    let mut files_bytes = 0u64;
+    let mut files_count = 0usize;
+    for path in unique_paths {
+        if let Ok(meta) = std::fs::metadata(&path) {
+            if meta.is_file() {
+                files_bytes += meta.len();
+                files_count += 1;
             }
         }
     }
@@ -530,5 +552,44 @@ mod tests {
         let info2 = storage_info(&db2).unwrap();
         assert_eq!(info2.files_bytes, 0);
         assert_eq!(info2.files_count, 0);
+    }
+
+    #[test]
+    fn storage_info_and_snapshot_handle_multiple_activity_files_without_double_count() {
+        use crate::models::ActivityFile;
+
+        let dir = tempfile::TempDir::new().unwrap();
+        let file1 = dir.path().join("100_a.pdf");
+        let file2 = dir.path().join("100_b.png");
+        std::fs::write(&file1, vec![1u8; 1000]).unwrap();
+        std::fs::write(&file2, vec![2u8; 500]).unwrap();
+
+        let db = Database::open_in_memory().unwrap();
+        seed(&db, None);
+        db.upsert_activity_file(&ActivityFile {
+            id: None,
+            activity_id: 100,
+            label: "a.pdf".into(),
+            source_url: None,
+            local_file_path: file1.to_string_lossy().to_string(),
+            content_mime: Some("application/pdf".into()),
+        })
+        .unwrap();
+        db.upsert_activity_file(&ActivityFile {
+            id: None,
+            activity_id: 100,
+            label: "b.png".into(),
+            source_url: None,
+            local_file_path: file2.to_string_lossy().to_string(),
+            content_mime: Some("image/png".into()),
+        })
+        .unwrap();
+
+        let snap = snapshot(&db).unwrap();
+        assert!(snap[&100].has_file);
+
+        let info = storage_info(&db).unwrap();
+        assert_eq!(info.files_count, 2);
+        assert_eq!(info.files_bytes, 1500);
     }
 }

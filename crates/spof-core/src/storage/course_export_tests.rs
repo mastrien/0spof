@@ -313,3 +313,83 @@ fn import_package_bytes_supports_plain_json_and_rejects_zip_slip() {
         .unwrap_err();
     assert!(err.to_string().contains("Caminho inseguro"));
 }
+
+#[test]
+fn export_and_import_bundle_multiple_files_per_activity() {
+    use crate::models::ActivityFile;
+
+    let src_dir = TempDir::new().unwrap();
+    let pdf_path = src_dir.path().join("301_roteiro.pdf");
+    let png_path = src_dir.path().join("301_diagrama.png");
+    let pdf_bytes = b"%PDF-1.4\n%roteiro\n%%EOF".to_vec();
+    let png_bytes = b"\x89PNG\r\n\x1a\nfake-png-data".to_vec();
+    std::fs::write(&pdf_path, &pdf_bytes).unwrap();
+    std::fs::write(&png_path, &png_bytes).unwrap();
+
+    let db1 = Database::open_in_memory().unwrap();
+    db1.upsert_course(&sample_course(7, "Arquitetura", false))
+        .unwrap();
+    db1.upsert_section(&Section {
+        id: 70,
+        course_id: 7,
+        name: "Tópico 1".into(),
+        summary: None,
+        activities: Vec::new(),
+    })
+    .unwrap();
+    db1.upsert_activity(&sample_activity(301, 70, "Projeto", ActivityType::Assign))
+        .unwrap();
+    db1.upsert_activity_file(&ActivityFile {
+        id: None,
+        activity_id: 301,
+        label: "roteiro.pdf".into(),
+        source_url: Some("https://moodle.test/roteiro.pdf".into()),
+        local_file_path: pdf_path.to_str().unwrap().to_string(),
+        content_mime: Some("application/pdf".into()),
+    })
+    .unwrap();
+    db1.upsert_activity_file(&ActivityFile {
+        id: None,
+        activity_id: 301,
+        label: "diagrama.png".into(),
+        source_url: Some("https://moodle.test/diagrama.png".into()),
+        local_file_path: png_path.to_str().unwrap().to_string(),
+        content_mime: Some("image/png".into()),
+    })
+    .unwrap();
+
+    let zip_bytes = db1
+        .export_course_package(&CourseExportSelection {
+            course_id: 7,
+            activity_ids: vec![301],
+            include_section_ids: Vec::new(),
+            include_files: true,
+        })
+        .unwrap();
+
+    let dst_cache = TempDir::new().unwrap();
+    let db2 = Database::open_in_memory().unwrap();
+    let summary = db2
+        .import_package_bytes(&zip_bytes, dst_cache.path())
+        .unwrap();
+    assert_eq!(summary.files_imported, 2);
+
+    let imported_files = db2.get_activity_files(301).unwrap();
+    assert_eq!(imported_files.len(), 2);
+    assert_eq!(imported_files[0].label, "roteiro.pdf");
+    assert_eq!(imported_files[1].label, "diagrama.png");
+    assert_eq!(
+        std::fs::read(&imported_files[0].local_file_path).unwrap(),
+        pdf_bytes
+    );
+    assert_eq!(
+        std::fs::read(&imported_files[1].local_file_path).unwrap(),
+        png_bytes
+    );
+
+    let imported_act = db2.get_activity(301).unwrap().unwrap();
+    assert_eq!(
+        imported_act.local_file_path.as_deref(),
+        Some(imported_files[0].local_file_path.as_str())
+    );
+}

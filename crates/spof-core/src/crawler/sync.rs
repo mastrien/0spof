@@ -2,10 +2,11 @@ use crate::auth::{session::parser::extract_sesskey, MoodleClient, MoodleSession}
 use crate::crawler::ajax::{fetch_ajax_courses, is_session_rejected};
 use crate::crawler::{assignment_parser, forum_parser, parser, resource, AttachmentLink};
 use crate::error::{Result, SpofError};
-use crate::models::{Activity, ActivityType};
+use crate::models::{Activity, ActivityFile, ActivityType};
 use crate::storage::Database;
 use reqwest::header::COOKIE;
 use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 const MAX_FORUM_DISCUSSIONS: usize = 10;
@@ -107,35 +108,52 @@ impl CourseCrawler {
             .build()
             .map_err(|e| SpofError::Network(format!("Falha ao construir cliente HTTP: {}", e)))?;
 
-        let target_url = match activity.activity_type {
+        let attachments = match activity.activity_type {
             ActivityType::Assign => {
                 let html = fetch_html(&http, session, url).await?;
-                let attachments = self.apply_assignment_html(activity.id, &html);
-                assignment_parser::select_primary_attachment_url(&attachments)
-                    .map(str::to_string)
-                    .ok_or_else(|| {
-                        SpofError::Validation("Nenhum anexo encontrado nesta tarefa".to_string())
-                    })?
+                let list = self.apply_assignment_html(activity.id, &html);
+                if list.is_empty() {
+                    return Err(SpofError::Validation(
+                        "Nenhum anexo encontrado nesta tarefa".to_string(),
+                    ));
+                }
+                Some(list)
             }
             ActivityType::Forum => {
                 let html = fetch_html(&http, session, url).await?;
                 let items = fetch_forum_items(&http, session, &html).await;
-                let attachments = self.apply_forum_discussions(activity.id, &items);
-                assignment_parser::select_primary_attachment_url(&attachments)
-                    .map(str::to_string)
-                    .ok_or_else(|| {
-                        SpofError::Validation("Nenhum anexo encontrado neste fórum".to_string())
-                    })?
+                let list = self.apply_forum_discussions(activity.id, &items);
+                if list.is_empty() {
+                    return Err(SpofError::Validation(
+                        "Nenhum anexo encontrado neste fórum".to_string(),
+                    ));
+                }
+                Some(list)
             }
-            _ => url.to_string(),
+            _ => None,
         };
+
+        if let Some(list) = attachments {
+            self.download_attachments_list(&http, session, &activity, &list, allow_video)
+                .await?;
+            let cached_files = self.db.get_activity_files(activity.id)?;
+            if let Some(primary) = cached_files
+                .iter()
+                .find(|f| has_existing_local_file(Some(f.local_file_path.as_str())))
+            {
+                return Ok(primary.local_file_path.clone());
+            }
+            return Err(SpofError::Validation(
+                "Não foi possível baixar o conteúdo deste recurso".to_string(),
+            ));
+        }
 
         if let Some((path, mime)) = resource::download_activity_resource(
             &http,
             session,
             activity.id,
             &activity.title,
-            &target_url,
+            url,
             &self.cache_dir,
             allow_video,
         )
@@ -290,37 +308,84 @@ impl CourseCrawler {
         forum_parser::collect_forum_attachments(items)
     }
 
-    async fn cache_primary_attachment(
+    async fn download_attachments_list(
+        &self,
+        http: &reqwest::Client,
+        session: &MoodleSession,
+        act: &Activity,
+        attachments: &[AttachmentLink],
+        allow_video: bool,
+    ) -> Result<usize> {
+        let existing = self.db.get_activity_files(act.id).unwrap_or_default();
+        let mut cached_urls: HashSet<String> = HashSet::new();
+        let mut used_stems: HashSet<String> = HashSet::new();
+
+        for f in &existing {
+            if has_existing_local_file(Some(f.local_file_path.as_str())) {
+                if let Some(ref u) = f.source_url {
+                    cached_urls.insert(u.clone());
+                }
+                if let Some(stem) = existing_file_stem(&f.local_file_path, act.id) {
+                    used_stems.insert(stem);
+                }
+            }
+        }
+
+        let mut cached = 0usize;
+        for att in order_attachments_pdf_first(attachments) {
+            if cached_urls.contains(&att.url) {
+                continue;
+            }
+            let title_hint =
+                distinct_attachment_title(&att.label, &att.url, &act.title, &mut used_stems);
+            match resource::download_activity_resource(
+                http,
+                session,
+                act.id,
+                &title_hint,
+                &att.url,
+                &self.cache_dir,
+                allow_video,
+            )
+            .await
+            {
+                Ok(Some((path, mime))) => {
+                    let path_str = path.to_string_lossy().to_string();
+                    if !path_str.is_empty() {
+                        let label = if att.label.trim().is_empty() {
+                            title_hint
+                        } else {
+                            att.label.trim().to_string()
+                        };
+                        self.db.upsert_activity_file(&ActivityFile {
+                            id: None,
+                            activity_id: act.id,
+                            label,
+                            source_url: Some(att.url.clone()),
+                            local_file_path: path_str,
+                            content_mime: Some(mime),
+                        })?;
+                        cached_urls.insert(att.url.clone());
+                        cached += 1;
+                    }
+                }
+                Ok(None) => {}
+                Err(e) => return Err(e),
+            }
+        }
+        Ok(cached)
+    }
+
+    async fn cache_attachments(
         &self,
         http: &reqwest::Client,
         session: &MoodleSession,
         act: &Activity,
         attachments: &[AttachmentLink],
     ) -> usize {
-        if has_existing_local_file(act.local_file_path.as_deref()) {
-            return 0;
-        }
-        let Some(att_url) = assignment_parser::select_primary_attachment_url(attachments) else {
-            return 0;
-        };
-        if let Ok(Some((path, mime))) = resource::download_activity_resource(
-            http,
-            session,
-            act.id,
-            &act.title,
-            att_url,
-            &self.cache_dir,
-            false,
-        )
-        .await
-        {
-            let path_str = path.to_string_lossy().to_string();
-            let _ = self.db.update_activity_local_file(act.id, &path_str, &mime);
-            if !path_str.is_empty() {
-                return 1;
-            }
-        }
-        0
+        self.download_attachments_list(http, session, act, attachments, false)
+            .await
+            .unwrap_or(0)
     }
 
     async fn enrich_activity(
@@ -337,7 +402,7 @@ impl CourseCrawler {
             if let Ok(assign_html) = fetch_html(http, session, act_url).await {
                 let attachments = self.apply_assignment_html(act.id, &assign_html);
                 return self
-                    .cache_primary_attachment(http, session, act, &attachments)
+                    .cache_attachments(http, session, act, &attachments)
                     .await;
             }
             return 0;
@@ -348,7 +413,7 @@ impl CourseCrawler {
                 let items = fetch_forum_items(http, session, &forum_html).await;
                 let attachments = self.apply_forum_discussions(act.id, &items);
                 return self
-                    .cache_primary_attachment(http, session, act, &attachments)
+                    .cache_attachments(http, session, act, &attachments)
                     .await;
             }
             return 0;
@@ -400,6 +465,101 @@ impl CourseCrawler {
 
 fn has_existing_local_file(path: Option<&str>) -> bool {
     path.is_some_and(|p| !p.is_empty() && Path::new(p).exists())
+}
+
+fn is_pdf_link(url: &str) -> bool {
+    url.split(['?', '#'])
+        .next()
+        .unwrap_or(url)
+        .to_ascii_lowercase()
+        .ends_with(".pdf")
+}
+
+/// Ordena anexos colocando PDFs primeiro (preservando a ordem relativa).
+pub(crate) fn order_attachments_pdf_first(attachments: &[AttachmentLink]) -> Vec<&AttachmentLink> {
+    let mut pdfs = Vec::new();
+    let mut others = Vec::new();
+    for att in attachments {
+        if is_pdf_link(&att.url) {
+            pdfs.push(att);
+        } else {
+            others.push(att);
+        }
+    }
+    pdfs.extend(others);
+    pdfs
+}
+
+fn strip_trailing_ext(raw: &str) -> &str {
+    let trimmed = raw.trim();
+    if let Some((stem, ext)) = trimmed.rsplit_once('.') {
+        if !stem.trim().is_empty()
+            && !ext.is_empty()
+            && ext.len() <= 6
+            && ext.chars().all(|c| c.is_ascii_alphanumeric())
+        {
+            return stem.trim();
+        }
+    }
+    trimmed
+}
+
+fn normalize_stem_key(stem: &str) -> String {
+    let chars: String = stem
+        .chars()
+        .map(|c| {
+            if c.is_alphanumeric() || c == '-' || c == '_' {
+                c.to_ascii_lowercase()
+            } else {
+                '_'
+            }
+        })
+        .take(50)
+        .collect();
+    chars.trim_matches('_').to_string()
+}
+
+fn existing_file_stem(path: &str, activity_id: i64) -> Option<String> {
+    let file_stem = Path::new(path).file_stem()?.to_str()?;
+    let prefix = format!("{activity_id}_");
+    let stripped = file_stem.strip_prefix(&prefix).unwrap_or(file_stem);
+    let key = normalize_stem_key(stripped);
+    (!key.is_empty()).then_some(key)
+}
+
+/// Gera um nome-base único para o anexo dentro da mesma atividade (evita sobrescrita em disco).
+pub(crate) fn distinct_attachment_title(
+    label: &str,
+    url: &str,
+    fallback_title: &str,
+    used_stems: &mut HashSet<String>,
+) -> String {
+    let url_seg = url
+        .split(['?', '#'])
+        .next()
+        .and_then(|u| u.rsplit('/').next())
+        .map(str::trim)
+        .unwrap_or("");
+    let candidate = [label.trim(), url_seg, fallback_title.trim(), "anexo"]
+        .into_iter()
+        .map(strip_trailing_ext)
+        .find(|s| !normalize_stem_key(s).is_empty())
+        .unwrap_or("anexo");
+
+    let base_key = normalize_stem_key(candidate);
+    if used_stems.insert(base_key.clone()) {
+        return candidate.to_string();
+    }
+
+    let mut counter = 2usize;
+    loop {
+        let next_stem = format!("{candidate}_{counter}");
+        let next_key = normalize_stem_key(&next_stem);
+        if used_stems.insert(next_key) {
+            return next_stem;
+        }
+        counter += 1;
+    }
 }
 
 async fn fetch_html(http: &reqwest::Client, session: &MoodleSession, url: &str) -> Result<String> {

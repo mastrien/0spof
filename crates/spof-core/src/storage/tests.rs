@@ -421,3 +421,153 @@ fn test_public_due_dates_lookup_uses_the_production_batch_size() {
     // 2 lotes cheios + 1 resto; sem fatiamento (ou com lote enorme) seria 1 consulta
     assert_eq!(db.due_date_query_count() - before, 3);
 }
+
+#[test]
+fn test_activity_files_legacy_migration_backfills_and_is_idempotent() {
+    let dir = tempfile::TempDir::new().unwrap();
+    let db_path = dir.path().join("legacy.db");
+
+    {
+        let conn = rusqlite::Connection::open(&db_path).unwrap();
+        conn.execute_batch(
+            r#"
+            CREATE TABLE courses (id INTEGER PRIMARY KEY, fullname TEXT NOT NULL, shortname TEXT NOT NULL, summary TEXT, last_synced_at TEXT);
+            CREATE TABLE sections (id INTEGER PRIMARY KEY, course_id INTEGER NOT NULL, name TEXT NOT NULL, summary TEXT);
+            CREATE TABLE activities (
+                id INTEGER PRIMARY KEY, section_id INTEGER NOT NULL, title TEXT NOT NULL,
+                activity_type TEXT NOT NULL, url TEXT, description TEXT,
+                local_file_path TEXT, content_mime TEXT, due_date TEXT, is_submitted INTEGER NOT NULL DEFAULT 0
+            );
+            INSERT INTO courses (id, fullname, shortname) VALUES (1, 'Redes', 'RED');
+            INSERT INTO sections (id, course_id, name) VALUES (10, 1, 'S1');
+            INSERT INTO activities (id, section_id, title, activity_type, url, local_file_path, content_mime)
+            VALUES (101, 10, 'Apostila 1', 'resource', 'https://moodle/101', '/cache/101.pdf', 'application/pdf');
+            INSERT INTO activities (id, section_id, title, activity_type, url, local_file_path, content_mime)
+            VALUES (102, 10, 'Sem arquivo', 'assign', NULL, NULL, NULL);
+            "#,
+        )
+        .unwrap();
+    }
+
+    let db = Database::open(&db_path).unwrap();
+    let files_101 = db.get_activity_files(101).unwrap();
+    assert_eq!(files_101.len(), 1);
+    assert_eq!(files_101[0].label, "Apostila 1");
+    assert_eq!(files_101[0].local_file_path, "/cache/101.pdf");
+    assert_eq!(
+        files_101[0].content_mime.as_deref(),
+        Some("application/pdf")
+    );
+    assert!(db.get_activity_files(102).unwrap().is_empty());
+
+    drop(db);
+    let db_reopened = Database::open(&db_path).unwrap();
+    assert_eq!(db_reopened.get_activity_files(101).unwrap().len(), 1);
+}
+
+#[test]
+fn test_activity_files_crud_primary_mirror_batching_and_wipe() {
+    use crate::models::{Activity, ActivityFile, ActivityType, Course, Section};
+    let db = Database::open_in_memory().unwrap();
+    db.upsert_course(&Course {
+        id: 1,
+        fullname: "Cálculo".into(),
+        shortname: "CALC".into(),
+        summary: None,
+        last_synced_at: None,
+        is_muted: false,
+    })
+    .unwrap();
+    db.upsert_section(&Section {
+        id: 10,
+        course_id: 1,
+        name: "S1".into(),
+        summary: None,
+        activities: vec![],
+    })
+    .unwrap();
+    db.upsert_activity(&Activity {
+        id: 50,
+        section_id: 10,
+        title: "Trabalho 1".into(),
+        activity_type: ActivityType::Assign,
+        url: Some("https://moodle/assign/50".into()),
+        description: None,
+        local_file_path: None,
+        content_mime: None,
+        due_date: None,
+        is_submitted: false,
+    })
+    .unwrap();
+
+    // Primeiro arquivo espelha em activities.local_file_path
+    let id1 = db
+        .upsert_activity_file(&ActivityFile {
+            id: None,
+            activity_id: 50,
+            label: "roteiro.pdf".into(),
+            source_url: Some("https://moodle/roteiro.pdf".into()),
+            local_file_path: "/cache/50_roteiro.pdf".into(),
+            content_mime: Some("application/pdf".into()),
+        })
+        .unwrap();
+    // Segundo arquivo não sobrescreve o primário em activities
+    let id2 = db
+        .upsert_activity_file(&ActivityFile {
+            id: None,
+            activity_id: 50,
+            label: "dados.png".into(),
+            source_url: Some("https://moodle/dados.png".into()),
+            local_file_path: "/cache/50_dados.png".into(),
+            content_mime: Some("image/png".into()),
+        })
+        .unwrap();
+    // Re-upsert do mesmo caminho atualiza sem duplicar
+    let id1_again = db
+        .upsert_activity_file(&ActivityFile {
+            id: None,
+            activity_id: 50,
+            label: "Roteiro Final".into(),
+            source_url: None,
+            local_file_path: "/cache/50_roteiro.pdf".into(),
+            content_mime: Some("application/pdf".into()),
+        })
+        .unwrap();
+
+    assert_ne!(id1, id2);
+    assert_eq!(id1, id1_again);
+
+    let act = db.get_activity(50).unwrap().unwrap();
+    assert_eq!(
+        act.local_file_path.as_deref(),
+        Some("/cache/50_roteiro.pdf")
+    );
+
+    let files = db.get_activity_files(50).unwrap();
+    assert_eq!(files.len(), 2);
+    assert_eq!(files[0].label, "Roteiro Final");
+    assert_eq!(
+        files[0].source_url.as_deref(),
+        Some("https://moodle/roteiro.pdf")
+    );
+    assert_eq!(files[1].label, "dados.png");
+
+    let map = db.get_activity_files_map(&[50, 999]).unwrap();
+    assert_eq!(map.get(&50).map(Vec::len), Some(2));
+    assert!(!map.contains_key(&999));
+
+    // Caminho vazio é rejeitado
+    assert!(db
+        .upsert_activity_file(&ActivityFile {
+            id: None,
+            activity_id: 50,
+            label: "vazio".into(),
+            source_url: None,
+            local_file_path: "   ".into(),
+            content_mime: None,
+        })
+        .is_err());
+
+    db.wipe_all_data().unwrap();
+    assert!(db.list_all_activity_files().unwrap().is_empty());
+}

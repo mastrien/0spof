@@ -39,6 +39,19 @@ impl ActivityType {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ActivityFile {
+    #[serde(default)]
+    pub id: Option<i64>,
+    pub activity_id: i64,
+    pub label: String,
+    #[serde(default)]
+    pub source_url: Option<String>,
+    pub local_file_path: String,
+    #[serde(default)]
+    pub content_mime: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct Activity {
     pub id: i64,
     pub section_id: i64,

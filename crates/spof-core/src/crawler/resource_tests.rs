@@ -67,6 +67,19 @@ fn test_sanitize_filename() {
 }
 
 #[test]
+fn test_sanitize_filename_avoids_duplicated_extension() {
+    assert_eq!(
+        sanitize_filename("roteiro.pdf", 10, "pdf"),
+        "10_roteiro.pdf"
+    );
+    assert_eq!(
+        sanitize_filename("ROTEIRO.PDF", 10, "pdf"),
+        "10_ROTEIRO.pdf"
+    );
+    assert_eq!(sanitize_filename(".pdf", 10, "pdf"), "resource_10.pdf");
+}
+
+#[test]
 fn test_extract_pluginfile_url_absent() {
     assert_eq!(extract_pluginfile_url("<p>Sem anexos</p>"), None);
 }
