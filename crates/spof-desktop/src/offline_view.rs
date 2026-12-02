@@ -15,6 +15,8 @@ use std::path::Path;
 pub const VIEWABLE_EXTENSIONS: &[&str] = &["html", "htm", "svg"];
 /// Tamanho máximo lido (bytes). Acima disso a leitura é recusada.
 pub const MAX_VIEW_BYTES: u64 = 5 * 1024 * 1024;
+/// Tamanho máximo de PDF lido para o leitor embutido (50 MB).
+pub const MAX_PDF_BYTES: u64 = 50 * 1024 * 1024;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct OfflinePageDto {
@@ -71,41 +73,15 @@ pub fn read_offline_page_in(
     cwd: &Path,
     max_bytes: u64,
 ) -> Result<OfflinePageDto, String> {
-    let trimmed = target.trim();
-    if trimmed.is_empty() {
-        return Err("Caminho vazio".to_string());
-    }
-    let (path, canonical) = resolve_cache_file(trimmed, cache_dir, cwd)?;
-    let ext_of = |p: &Path| {
-        p.file_name()
-            .and_then(|n| n.to_str())
-            .and_then(|n| safe_extension_in(n, VIEWABLE_EXTENSIONS))
-    };
-    // Nome pedido e canônico precisam ser visualizáveis (symlink não troca o tipo).
-    let (requested, real) = (ext_of(&path), ext_of(&canonical));
-    let ext = match (requested, real) {
-        (Some(_), Some(r)) => r,
-        _ => return Err("Tipo de arquivo não suportado pelo visualizador offline".to_string()),
-    };
-    let too_big = || {
-        format!(
-            "Arquivo grande demais para o visualizador ({} MB no máximo)",
-            max_bytes / (1024 * 1024)
-        )
-    };
-    let file = std::fs::File::open(&canonical).map_err(|_| "Arquivo não encontrado".to_string())?;
-    let len = file.metadata().map_err(|e| e.to_string())?.len();
-    if len > max_bytes {
-        return Err(too_big());
-    }
-    // `take` protege contra arquivo que cresce entre o metadata e a leitura.
-    let mut bytes = Vec::new();
-    file.take(max_bytes + 1)
-        .read_to_end(&mut bytes)
-        .map_err(|e| format!("Erro ao ler arquivo: {e}"))?;
-    if bytes.len() as u64 > max_bytes {
-        return Err(too_big());
-    }
+    let (ext, bytes) = read_bounded_cache_file(
+        target,
+        cache_dir,
+        cwd,
+        max_bytes,
+        VIEWABLE_EXTENSIONS,
+        "Tipo de arquivo não suportado pelo visualizador offline",
+        "Arquivo grande demais para o visualizador",
+    )?;
     if ext == "svg" {
         return Ok(OfflinePageDto {
             kind: "svg".to_string(),
@@ -120,6 +96,83 @@ pub fn read_offline_page_in(
         title,
         content,
     })
+}
+
+pub fn handle_read_offline_pdf(path: &str) -> Result<Vec<u8>, String> {
+    let cwd = std::env::current_dir().unwrap_or_default();
+    read_offline_pdf_in(
+        path,
+        &spof_core::crawler::default_cache_dir(),
+        &cwd,
+        MAX_PDF_BYTES,
+    )
+}
+
+/// Lê um PDF do cache do app validando extensão, limites e cabeçalho `%PDF-`.
+pub fn read_offline_pdf_in(
+    target: &str,
+    cache_dir: &Path,
+    cwd: &Path,
+    max_bytes: u64,
+) -> Result<Vec<u8>, String> {
+    let (_ext, bytes) = read_bounded_cache_file(
+        target,
+        cache_dir,
+        cwd,
+        max_bytes,
+        &["pdf"],
+        "Tipo de arquivo não suportado pelo leitor de PDF",
+        "PDF grande demais para o leitor interno",
+    )?;
+    if !bytes.starts_with(b"%PDF-") {
+        return Err("O arquivo não parece ser um PDF válido".to_string());
+    }
+    Ok(bytes)
+}
+
+fn read_bounded_cache_file(
+    target: &str,
+    cache_dir: &Path,
+    cwd: &Path,
+    max_bytes: u64,
+    allowed_exts: &[&str],
+    unsupported_err: &str,
+    too_big_prefix: &str,
+) -> Result<(String, Vec<u8>), String> {
+    let trimmed = target.trim();
+    if trimmed.is_empty() {
+        return Err("Caminho vazio".to_string());
+    }
+    let (path, canonical) = resolve_cache_file(trimmed, cache_dir, cwd)?;
+    let ext_of = |p: &Path| {
+        p.file_name()
+            .and_then(|n| n.to_str())
+            .and_then(|n| safe_extension_in(n, allowed_exts))
+    };
+    let (requested, real) = (ext_of(&path), ext_of(&canonical));
+    let ext = match (requested, real) {
+        (Some(_), Some(r)) => r,
+        _ => return Err(unsupported_err.to_string()),
+    };
+    let too_big = || {
+        format!(
+            "{too_big_prefix} ({} MB no máximo)",
+            max_bytes / (1024 * 1024)
+        )
+    };
+    let file = std::fs::File::open(&canonical).map_err(|_| "Arquivo não encontrado".to_string())?;
+    let len = file.metadata().map_err(|e| e.to_string())?.len();
+    if len > max_bytes {
+        return Err(too_big());
+    }
+    let mut bytes = Vec::new();
+    file.take(max_bytes + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|e| format!("Erro ao ler arquivo: {e}"))?;
+    if bytes.len() as u64 > max_bytes {
+        return Err(too_big());
+    }
+    Ok((ext, bytes))
 }
 
 const B64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";

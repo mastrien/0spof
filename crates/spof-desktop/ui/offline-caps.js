@@ -35,7 +35,16 @@
     return "unsupported";
   }
 
-  var api = { fileName: fileName, extensionOf: extensionOf, classifyLocalFile: classifyLocalFile };
+  function isPdfFile(path) {
+    return extensionOf(fileName(path)) === "pdf";
+  }
+
+  var api = {
+    fileName: fileName,
+    extensionOf: extensionOf,
+    classifyLocalFile: classifyLocalFile,
+    isPdfFile: isPdfFile,
+  };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   root.SpofOfflineCaps = api;
 })(typeof window !== "undefined" ? window : typeof globalThis !== "undefined" ? globalThis : this);

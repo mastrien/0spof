@@ -645,3 +645,32 @@ fn test_desktop_ui_constrains_moodle_icon_imgs() {
         "sanitize.js precisa preservar/inferir dimensões em ícones do Moodle sem vazar class"
     );
 }
+
+#[test]
+fn test_desktop_ui_integrates_pdf_viewer() {
+    let pdf_min = include_str!("../ui/vendor/pdf.min.js");
+    let pdf_worker = include_str!("../ui/vendor/pdf.worker.min.js");
+    assert!(!pdf_min.is_empty() && !pdf_worker.is_empty());
+
+    let viewer_js = include_str!("../ui/pdf-viewer.js");
+    assert!(
+        viewer_js.contains("read_offline_pdf")
+            && viewer_js.contains("isEvalSupported: false")
+            && viewer_js.contains("vendor/pdf.worker.min.js"),
+        "pdf-viewer.js precisa usar read_offline_pdf, isEvalSupported: false e worker local"
+    );
+
+    let html = include_str!("../ui/index.html");
+    assert!(
+        html.contains(r#"id="pdf-viewer-modal""#)
+            && html.contains(r#"src="vendor/pdf.min.js""#)
+            && html.contains(r#"src="pdf-viewer.js""#),
+        "index.html precisa incluir #pdf-viewer-modal e os scripts do leitor de PDF"
+    );
+
+    let app_js = include_str!("../ui/app.js");
+    assert!(
+        app_js.contains("btn-view-pdf") && app_js.contains("Ler PDF"),
+        "app.js precisa abrir PDFs locais com o botão Ler PDF"
+    );
+}

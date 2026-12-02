@@ -67,7 +67,7 @@ const check = (cond, msg) => { if (!cond) { failures++; console.log("FALHOU: " +
     const label = async (name) => (await btn(name).innerText()).trim();
     check((await label("legit.html")) === "Ver offline", "html -> Ver offline");
     check((await label("fig.svg")) === "Ver offline", "svg -> Ver offline");
-    check((await label("aula.pdf")) === "Abrir cópia offline", "pdf -> Abrir cópia offline");
+    check((await label("aula.pdf")) === "Ler PDF", "pdf -> Ler PDF");
     check((await label("video.mkv")) === "Abrir cópia offline", "mkv -> Abrir cópia offline");
     for (const n of ["disco.img", "blob.bin"]) {
       const b = btn(n);
