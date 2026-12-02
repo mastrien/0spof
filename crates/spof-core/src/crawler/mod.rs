@@ -3,6 +3,7 @@ pub mod assignment_parser;
 pub mod book_parser;
 pub mod folder_parser;
 pub mod forum_parser;
+pub mod inline_images;
 pub mod parser;
 pub mod resource;
 pub mod sync;
