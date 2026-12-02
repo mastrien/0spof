@@ -179,7 +179,120 @@ fn extract_section_id(
     course_id * 10000 + relative_num
 }
 
+fn extract_module_id(element: &scraper::ElementRef) -> Option<i64> {
+    if let Some(id) = element
+        .value()
+        .attr("data-id")
+        .and_then(|s| s.trim().parse::<i64>().ok())
+    {
+        return Some(id);
+    }
+    element
+        .value()
+        .attr("id")
+        .and_then(|s| s.trim().strip_prefix("module-"))
+        .and_then(|s| s.parse::<i64>().ok())
+}
+
+fn has_class_token(element: &scraper::ElementRef, target: &str) -> bool {
+    element
+        .value()
+        .attr("class")
+        .is_some_and(|c| c.split_whitespace().any(|tok| tok == target))
+}
+
+fn is_label_element(element: &scraper::ElementRef) -> bool {
+    if has_class_token(element, "modtype_label")
+        || element.value().attr("data-modname") == Some("label")
+    {
+        return true;
+    }
+    let mod_link_sel = Selector::parse("a[href*='/mod/']").unwrap();
+    if element.select(&mod_link_sel).next().is_some() {
+        return false;
+    }
+    let content_without_link_sel = Selector::parse(".contentwithoutlink").unwrap();
+    has_class_token(element, "label") || element.select(&content_without_link_sel).next().is_some()
+}
+
+fn derive_label_title(element: &scraper::ElementRef, description_html: &str) -> String {
+    let data_name_selector = Selector::parse("[data-activityname]").unwrap();
+    if let Some(named) = element
+        .value()
+        .attr("data-activityname")
+        .or_else(|| {
+            element
+                .select(&data_name_selector)
+                .next()
+                .and_then(|el| el.value().attr("data-activityname"))
+        })
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+    {
+        return named;
+    }
+
+    let frag = Html::parse_fragment(description_html);
+    let plain: String = frag
+        .root_element()
+        .text()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    if plain.is_empty() {
+        return "Aviso / Nota".to_string();
+    }
+    if plain.chars().count() > 80 {
+        let prefix: String = plain.chars().take(79).collect();
+        format!("{}…", prefix.trim_end())
+    } else {
+        plain
+    }
+}
+
+fn label_has_meaningful_content(description_html: &str) -> bool {
+    if description_html.to_ascii_lowercase().contains("<img") {
+        return true;
+    }
+    let frag = Html::parse_fragment(description_html);
+    let text: String = frag.root_element().text().collect();
+    !text.trim().is_empty()
+}
+
+fn parse_label_element(element: &scraper::ElementRef, section_id: i64) -> Option<Activity> {
+    let activity_id = extract_module_id(element)?;
+    let desc_sel = Selector::parse(
+        ".contentwithoutlink, .activity-altcontent, .activity-description, .no-overflow",
+    )
+    .unwrap();
+    let description = element
+        .select(&desc_sel)
+        .map(|el| clean_html(&el.inner_html()))
+        .find(|s| label_has_meaningful_content(s))?;
+
+    let title = derive_label_title(element, &description);
+
+    Some(Activity {
+        id: activity_id,
+        section_id,
+        title,
+        activity_type: ActivityType::Other("label".to_string()),
+        url: None,
+        description: Some(description),
+        local_file_path: None,
+        content_mime: None,
+        due_date: None,
+        is_submitted: false,
+    })
+}
+
 fn parse_activity_element(element: &scraper::ElementRef, section_id: i64) -> Option<Activity> {
+    if is_label_element(element) {
+        return parse_label_element(element, section_id);
+    }
+
     let link_selector = Selector::parse("a[href*='/mod/']").unwrap();
     let data_name_selector = Selector::parse("[data-activityname]").unwrap();
     let title_selector = Selector::parse(".instancename, .activityname").unwrap();
