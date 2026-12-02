@@ -272,3 +272,52 @@ fn test_order_attachments_pdf_first_and_distinct_titles() {
     assert_eq!(t2, "anexo");
     assert_eq!(t3, "anexo_2");
 }
+
+#[test]
+fn test_apply_folder_html_saves_intro_and_returns_all_files() {
+    let db = Database::open_in_memory().unwrap();
+    let client = MoodleClient::new("https://moodle.if.edu.br".to_string()).unwrap();
+    let crawler = CourseCrawler::new(db.clone(), client);
+    crawler
+        .sync_from_dashboard_html(
+            r#"<a href="https://moodle.if.edu.br/course/view.php?id=1">Disciplina 1</a>"#,
+        )
+        .unwrap();
+
+    let course_html = r#"
+        <html>
+            <li id="section-1" class="section" data-id="1001">
+                <span class="sectionname">Semana 1</span>
+                <ul class="section">
+                    <li id="module-30" class="activity folder">
+                        <a href="https://moodle.if.edu.br/mod/folder/view.php?id=30"><span class="instancename">Pasta de Slides</span></a>
+                    </li>
+                </ul>
+            </li>
+        </html>
+    "#;
+    crawler.sync_from_course_html(1, course_html).unwrap();
+
+    let folder_html = r#"
+        <div role="main">
+            <div id="intro"><p>Slides e códigos das aulas.</p></div>
+            <div class="foldertree">
+                <a href="https://moodle.if.edu.br/pluginfile.php/1/mod_folder/content/0/aula1.pdf"><span class="fp-filename">aula1.pdf</span></a>
+                <a href="https://moodle.if.edu.br/pluginfile.php/1/mod_folder/content/0/aula2.pdf"><span class="fp-filename">aula2.pdf</span></a>
+                <a href="https://moodle.if.edu.br/pluginfile.php/1/mod_folder/content/0/codigos.zip"><span class="fp-filename">codigos.zip</span></a>
+            </div>
+        </div>
+    "#;
+    let files = crawler.apply_folder_html(30, folder_html);
+    assert_eq!(files.len(), 3);
+    assert_eq!(files[0].label, "aula1.pdf");
+    assert_eq!(files[1].label, "aula2.pdf");
+    assert_eq!(files[2].label, "codigos.zip");
+
+    let act = db.get_activity(30).unwrap().unwrap();
+    assert!(act
+        .description
+        .as_deref()
+        .unwrap()
+        .contains("Slides e códigos das aulas."));
+}

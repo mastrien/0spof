@@ -580,8 +580,10 @@ fn test_desktop_ui_supports_assign_and_forum_attachments() {
     let app_js = include_str!("../ui/app.js");
     assert!(
         app_js.contains(r#"act.activity_type === "assign" || act.activity_type === "forum""#)
-            && app_js.contains("Baixar anexo"),
-        "app.js deve exibir botão para baixar anexo em tarefas e fóruns/avisos com pluginfile.php"
+            && app_js.contains("Baixar anexo")
+            && app_js.contains(r#"act.activity_type === "folder""#)
+            && app_js.contains("Baixar pasta"),
+        "app.js deve exibir botão para baixar anexo em tarefas/fóruns e pasta em mod/folder"
     );
 }
 
