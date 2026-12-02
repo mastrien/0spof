@@ -1125,6 +1125,7 @@ function getActivityBadge(actType) {
     forum: `<svg viewBox="0 0 24 24" width="13" height="13" stroke="currentColor" fill="none" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg> <span>Fórum</span>`,
     quiz: `<svg viewBox="0 0 24 24" width="13" height="13" stroke="currentColor" fill="none" stroke-width="2"><polyline points="9 11 12 14 22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg> <span>Questionário</span>`,
     page: `<svg viewBox="0 0 24 24" width="13" height="13" stroke="currentColor" fill="none" stroke-width="2"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg> <span>Página</span>`,
+    book: `<svg viewBox="0 0 24 24" width="13" height="13" stroke="currentColor" fill="none" stroke-width="2"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg> <span>Livro</span>`,
   };
   return icons[actType] || `<svg viewBox="0 0 24 24" width="13" height="13" stroke="currentColor" fill="none" stroke-width="2"><circle cx="12" cy="12" r="10"/></svg> <span>${escapeHtml(actType)}</span>`;
 }
@@ -1147,6 +1148,7 @@ function activityKind(act, hasLocalFile, isVideo) {
   const byType = {
     assign: { label: "TAR", cls: "k-task" },
     page: { label: "HTML", cls: "k-html" },
+    book: { label: "LIV", cls: "k-html" },
     resource: { label: "ARQ", cls: "k-other" },
     folder: { label: "PST", cls: "k-other" },
     url: { label: "LNK", cls: "k-html" },
@@ -1341,6 +1343,7 @@ async function openCourseDetail(courseId) {
                     } else if (
                       act.activity_type === "resource" ||
                       act.activity_type === "page" ||
+                      act.activity_type === "book" ||
                       act.activity_type === "folder" ||
                       ((act.activity_type === "assign" || act.activity_type === "forum") &&
                         /pluginfile\.php/i.test(act.description || ""))
@@ -1350,7 +1353,9 @@ async function openCourseDetail(courseId) {
                           ? "Baixar anexo"
                           : act.activity_type === "folder"
                             ? "Baixar pasta"
-                            : "Baixar recurso";
+                            : act.activity_type === "book"
+                              ? "Baixar livro"
+                              : "Baixar recurso";
                       actionsHtml += `
                         <button class="btn btn-secondary btn-download-media" data-act-id="${act.id}" data-video="false">
                           <svg viewBox="0 0 24 24" width="13" height="13" stroke="currentColor" fill="none" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>

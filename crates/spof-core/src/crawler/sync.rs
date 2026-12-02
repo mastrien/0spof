@@ -1,7 +1,7 @@
 use crate::auth::{session::parser::extract_sesskey, MoodleClient, MoodleSession};
 use crate::crawler::ajax::{fetch_ajax_courses, is_session_rejected};
 use crate::crawler::{
-    assignment_parser, folder_parser, forum_parser, parser, resource, AttachmentLink,
+    assignment_parser, book_parser, folder_parser, forum_parser, parser, resource, AttachmentLink,
 };
 use crate::error::{Result, SpofError};
 use crate::models::{Activity, ActivityFile, ActivityType};
@@ -12,6 +12,7 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 const MAX_FORUM_DISCUSSIONS: usize = 10;
+const MAX_BOOK_CHAPTERS: usize = 80;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
 pub struct SyncSummary {
@@ -109,6 +110,22 @@ impl CourseCrawler {
             .redirect(reqwest::redirect::Policy::limited(5))
             .build()
             .map_err(|e| SpofError::Network(format!("Falha ao construir cliente HTTP: {}", e)))?;
+
+        match &activity.activity_type {
+            ActivityType::Other(m) if m == "page" => {
+                let (html_path, _) = self
+                    .cache_page_activity(&http, session, &activity, url, allow_video, false)
+                    .await?;
+                return Ok(html_path);
+            }
+            ActivityType::Other(m) if m == "book" => {
+                let (html_path, _) = self
+                    .cache_book_activity(&http, session, &activity, url, allow_video, false)
+                    .await?;
+                return Ok(html_path);
+            }
+            _ => {}
+        }
 
         let attachments = match activity.activity_type {
             ActivityType::Assign => {
@@ -332,6 +349,138 @@ impl CourseCrawler {
         details.files
     }
 
+    fn save_offline_html(&self, act: &Activity, html_doc: &str) -> Result<String> {
+        std::fs::create_dir_all(&self.cache_dir)?;
+        let path = self
+            .cache_dir
+            .join(resource::sanitize_filename(&act.title, act.id, "html"));
+        std::fs::write(&path, html_doc.as_bytes())?;
+        let path_str = path.to_string_lossy().to_string();
+        self.db
+            .update_activity_local_file(act.id, &path_str, "text/html")?;
+        Ok(path_str)
+    }
+
+    pub(crate) fn apply_page_html(
+        &self,
+        act: &Activity,
+        page_html: &str,
+    ) -> Result<(String, Vec<AttachmentLink>)> {
+        let parsed = book_parser::extract_page_content(page_html, &act.title);
+        let path_str = self.save_offline_html(act, &parsed.html_document)?;
+        Ok((path_str, parsed.attachments))
+    }
+
+    async fn cache_page_activity(
+        &self,
+        http: &reqwest::Client,
+        session: &MoodleSession,
+        act: &Activity,
+        page_url: &str,
+        allow_video: bool,
+        ignore_attachment_errors: bool,
+    ) -> Result<(String, usize)> {
+        let page_html = fetch_html(http, session, page_url).await?;
+        let (path_str, attachments) = self.apply_page_html(act, &page_html)?;
+        let extra = if attachments.is_empty() {
+            0
+        } else {
+            match self
+                .download_attachments_list(http, session, act, &attachments, allow_video)
+                .await
+            {
+                Ok(n) => n,
+                Err(_) if ignore_attachment_errors => 0,
+                Err(e) => return Err(e),
+            }
+        };
+        Ok((path_str, 1 + extra))
+    }
+
+    async fn cache_book_activity(
+        &self,
+        http: &reqwest::Client,
+        session: &MoodleSession,
+        act: &Activity,
+        book_url: &str,
+        allow_video: bool,
+        ignore_attachment_errors: bool,
+    ) -> Result<(String, usize)> {
+        let mut compiled_html = None;
+        let mut attachments = Vec::new();
+
+        if let Some(print_url) = book_parser::build_print_book_url(book_url) {
+            if let Ok(print_html) = fetch_html(http, session, &print_url).await {
+                if book_parser::is_valid_printable_book(&print_html) {
+                    attachments = book_parser::extract_content_attachments(&print_html);
+                    compiled_html = Some(book_parser::wrap_printable_book_html(
+                        &act.title,
+                        &print_html,
+                    ));
+                }
+            }
+        }
+
+        let html_doc = match compiled_html {
+            Some(doc) => doc,
+            None => {
+                let first_html = fetch_html(http, session, book_url).await?;
+                let toc = book_parser::parse_book_toc(&first_html, book_url);
+                let mut chapters = Vec::new();
+                let mut seen_urls = HashSet::new();
+
+                if toc.is_empty() {
+                    if let Some(ch) = book_parser::extract_book_chapter(&first_html, &act.title) {
+                        attachments
+                            .extend(book_parser::extract_content_attachments(&ch.content_html));
+                        chapters.push(ch);
+                    }
+                } else {
+                    for (ch_title, ch_url) in toc.into_iter().take(MAX_BOOK_CHAPTERS) {
+                        if !seen_urls.insert(ch_url.clone()) {
+                            continue;
+                        }
+                        let ch_html = if same_chapter_url(&ch_url, book_url) {
+                            first_html.clone()
+                        } else {
+                            match fetch_html(http, session, &ch_url).await {
+                                Ok(h) => h,
+                                Err(_) => continue,
+                            }
+                        };
+                        if let Some(ch) = book_parser::extract_book_chapter(&ch_html, &ch_title) {
+                            attachments
+                                .extend(book_parser::extract_content_attachments(&ch.content_html));
+                            chapters.push(ch);
+                        }
+                    }
+                }
+
+                if chapters.is_empty() {
+                    attachments.extend(book_parser::extract_content_attachments(&first_html));
+                    book_parser::wrap_printable_book_html(&act.title, &first_html)
+                } else {
+                    book_parser::assemble_book_html(&act.title, &chapters)
+                }
+            }
+        };
+
+        let path_str = self.save_offline_html(act, &html_doc)?;
+        let extra = if attachments.is_empty() {
+            0
+        } else {
+            match self
+                .download_attachments_list(http, session, act, &attachments, allow_video)
+                .await
+            {
+                Ok(n) => n,
+                Err(_) if ignore_attachment_errors => 0,
+                Err(e) => return Err(e),
+            }
+        };
+        Ok((path_str, 1 + extra))
+    }
+
     async fn download_attachments_list(
         &self,
         http: &reqwest::Client,
@@ -462,9 +611,29 @@ impl CourseCrawler {
             return 0;
         }
 
-        let should_auto_cache = act.activity_type == ActivityType::Resource
-            || matches!(&act.activity_type, ActivityType::Other(m) if m == "page" || m == "book");
-        if !should_auto_cache {
+        if matches!(&act.activity_type, ActivityType::Other(m) if m == "page") {
+            if has_existing_html_file(&self.db, act.id) {
+                return 0;
+            }
+            return self
+                .cache_page_activity(http, session, act, act_url, false, true)
+                .await
+                .map(|(_, count)| count)
+                .unwrap_or(0);
+        }
+
+        if matches!(&act.activity_type, ActivityType::Other(m) if m == "book") {
+            if has_existing_html_file(&self.db, act.id) {
+                return 0;
+            }
+            return self
+                .cache_book_activity(http, session, act, act_url, false, true)
+                .await
+                .map(|(_, count)| count)
+                .unwrap_or(0);
+        }
+
+        if act.activity_type != ActivityType::Resource {
             return 0;
         }
 
@@ -495,6 +664,34 @@ impl CourseCrawler {
 
 fn has_existing_local_file(path: Option<&str>) -> bool {
     path.is_some_and(|p| !p.is_empty() && Path::new(p).exists())
+}
+
+fn has_existing_html_file(db: &Database, activity_id: i64) -> bool {
+    db.get_activity_files(activity_id)
+        .unwrap_or_default()
+        .iter()
+        .any(|f| {
+            let ext = resource::extract_url_extension(&f.local_file_path);
+            matches!(ext.as_deref(), Some("html" | "htm"))
+                && has_existing_local_file(Some(f.local_file_path.as_str()))
+        })
+}
+
+fn same_chapter_url(a: &str, b: &str) -> bool {
+    if a == b {
+        return true;
+    }
+    let ch_a = reqwest::Url::parse(a).ok().and_then(|u| {
+        u.query_pairs()
+            .find(|(k, _)| k == "chapterid")
+            .map(|(_, v)| v.into_owned())
+    });
+    let ch_b = reqwest::Url::parse(b).ok().and_then(|u| {
+        u.query_pairs()
+            .find(|(k, _)| k == "chapterid")
+            .map(|(_, v)| v.into_owned())
+    });
+    ch_a.is_some() && ch_a == ch_b
 }
 
 fn is_pdf_link(url: &str) -> bool {

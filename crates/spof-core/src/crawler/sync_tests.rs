@@ -321,3 +321,57 @@ fn test_apply_folder_html_saves_intro_and_returns_all_files() {
         .unwrap()
         .contains("Slides e códigos das aulas."));
 }
+
+#[test]
+fn test_apply_page_html_saves_html_file_even_when_pluginfile_link_exists() {
+    let dir = tempfile::TempDir::new().unwrap();
+    let db = Database::open_in_memory().unwrap();
+    let client = MoodleClient::new("https://moodle.if.edu.br".to_string()).unwrap();
+    let crawler = CourseCrawler::new(db.clone(), client).with_cache_dir(dir.path().to_path_buf());
+    crawler
+        .sync_from_dashboard_html(
+            r#"<a href="https://moodle.if.edu.br/course/view.php?id=1">Disciplina 1</a>"#,
+        )
+        .unwrap();
+
+    let course_html = r#"
+        <html>
+            <li id="section-1" class="section" data-id="1001">
+                <span class="sectionname">Semana 1</span>
+                <ul class="section">
+                    <li id="module-40" class="activity page">
+                        <a href="https://moodle.if.edu.br/mod/page/view.php?id=40"><span class="instancename">Leitura Obrigatória</span></a>
+                    </li>
+                </ul>
+            </li>
+        </html>
+    "#;
+    crawler.sync_from_course_html(1, course_html).unwrap();
+
+    let act = db.get_activity(40).unwrap().unwrap();
+    let page_html = r#"
+        <html>
+            <div role="main">
+                <h2>Leitura Obrigatória</h2>
+                <div class="box generalbox">
+                    <p>Texto completo da página que nunca deve ser descartado.</p>
+                    <a href="https://moodle.if.edu.br/pluginfile.php/1/mod_page/content/0/apoio.pdf">apoio.pdf</a>
+                </div>
+            </div>
+        </html>
+    "#;
+
+    let (saved_path, attachments) = crawler.apply_page_html(&act, page_html).unwrap();
+    assert!(saved_path.ends_with(".html"));
+    let disk_html = std::fs::read_to_string(&saved_path).unwrap();
+    assert!(disk_html.contains("Texto completo da página que nunca deve ser descartado."));
+    assert_eq!(attachments.len(), 1);
+    assert_eq!(attachments[0].label, "apoio.pdf");
+
+    let updated = db.get_activity(40).unwrap().unwrap();
+    assert_eq!(
+        updated.local_file_path.as_deref(),
+        Some(saved_path.as_str())
+    );
+    assert_eq!(updated.content_mime.as_deref(), Some("text/html"));
+}

@@ -59,6 +59,32 @@ fn extract_link_label(link: &scraper::ElementRef, url: &str) -> String {
     }
 }
 
+/// Coleta links deduplicados para `pluginfile.php` filtrando ícones e avatares do Moodle.
+pub(crate) fn collect_pluginfile_links(
+    document: &Html,
+    link_sel: &Selector,
+) -> Vec<AttachmentLink> {
+    let mut files = Vec::new();
+    let mut seen = HashSet::new();
+
+    for link in document.select(link_sel) {
+        let Some(raw_href) = link.value().attr("href") else {
+            continue;
+        };
+        let url = raw_href.trim();
+        if is_ignored_folder_url(url) || !seen.insert(url.to_string()) {
+            continue;
+        }
+        let label = extract_link_label(&link, url);
+        files.push(AttachmentLink {
+            url: url.to_string(),
+            label,
+        });
+    }
+
+    files
+}
+
 /// Extrai descrição opcional e todos os links de arquivo (`pluginfile.php`) de uma pasta (`/mod/folder/view.php?id=...`).
 pub fn parse_folder_details(html: &str) -> FolderDetails {
     let document = Html::parse_document(html);
@@ -78,23 +104,7 @@ pub fn parse_folder_details(html: &str) -> FolderDetails {
     )
     .unwrap();
 
-    let mut files = Vec::new();
-    let mut seen = HashSet::new();
-
-    for link in document.select(&link_sel) {
-        let Some(raw_href) = link.value().attr("href") else {
-            continue;
-        };
-        let url = raw_href.trim();
-        if is_ignored_folder_url(url) || !seen.insert(url.to_string()) {
-            continue;
-        }
-        let label = extract_link_label(&link, url);
-        files.push(AttachmentLink {
-            url: url.to_string(),
-            label,
-        });
-    }
+    let files = collect_pluginfile_links(&document, &link_sel);
 
     FolderDetails {
         description_html,
