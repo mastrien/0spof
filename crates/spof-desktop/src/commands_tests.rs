@@ -685,4 +685,12 @@ fn test_desktop_ui_supports_multiple_activity_files() {
             && app_js.contains("arquivos offline"),
         "app.js precisa listar múltiplos arquivos offline por atividade usando act.files"
     );
+    assert!(
+        app_js.contains(r#"label: "DOC""#)
+            && app_js.contains(r#"label: "XLS""#)
+            && app_js.contains(r#"label: "PPT""#)
+            && app_js.contains(r#"label: "ZIP""#)
+            && app_js.contains(r#"label: "AUD""#),
+        "activityKind deve rotular documentos Office, ZIP e áudio na UI desktop"
+    );
 }

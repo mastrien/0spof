@@ -50,11 +50,141 @@ fn test_classify_html_webm_and_other() {
     );
     assert_eq!(
         classify_content_type("", "https://moodle/arquivo.zip"),
+        MediaClassification::AutoDownload {
+            mime: "application/zip".to_string(),
+            extension: "zip".to_string()
+        }
+    );
+    assert_eq!(
+        classify_content_type("", "https://moodle/executavel.exe"),
         MediaClassification::Other {
             mime: "application/octet-stream".to_string(),
             extension: "bin".to_string()
         }
     );
+}
+
+#[test]
+fn test_classify_office_archives_text_and_audio() {
+    assert_eq!(
+        classify_content_type(
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            "https://moodle/pluginfile.php/1/texto.docx?forcedownload=1"
+        ),
+        MediaClassification::AutoDownload {
+            mime: "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                .to_string(),
+            extension: "docx".to_string()
+        }
+    );
+    assert_eq!(
+        classify_content_type(
+            "application/octet-stream",
+            "https://moodle/pluginfile.php/1/slides.pptx?forcedownload=1"
+        ),
+        MediaClassification::AutoDownload {
+            mime: "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+                .to_string(),
+            extension: "pptx".to_string()
+        }
+    );
+    assert_eq!(
+        classify_content_type(
+            "application/zip",
+            "https://moodle/pluginfile.php/1/planilha.xlsx?forcedownload=1"
+        ),
+        MediaClassification::AutoDownload {
+            mime: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet".to_string(),
+            extension: "xlsx".to_string()
+        }
+    );
+    assert_eq!(
+        classify_content_type("application/msword", "https://moodle/file"),
+        MediaClassification::AutoDownload {
+            mime: "application/msword".to_string(),
+            extension: "doc".to_string()
+        }
+    );
+    assert_eq!(
+        classify_content_type("text/plain; charset=utf-8", "https://moodle/dados.csv"),
+        MediaClassification::AutoDownload {
+            mime: "text/csv".to_string(),
+            extension: "csv".to_string()
+        }
+    );
+    assert_eq!(
+        classify_content_type("text/plain; charset=utf-8", "https://moodle/notas.txt"),
+        MediaClassification::AutoDownload {
+            mime: "text/plain".to_string(),
+            extension: "txt".to_string()
+        }
+    );
+    assert_eq!(
+        classify_content_type(
+            "audio/mpeg",
+            "https://moodle/pluginfile.php/1/podcast.mp3?forcedownload=1"
+        ),
+        MediaClassification::AutoDownload {
+            mime: "audio/mpeg".to_string(),
+            extension: "mp3".to_string()
+        }
+    );
+    assert_eq!(
+        classify_content_type(
+            "application/octet-stream",
+            "https://moodle/pluginfile.php/1/aula.mp4?forcedownload=1"
+        ),
+        MediaClassification::ExplicitVideo {
+            mime: "video/mp4".to_string(),
+            extension: "mp4".to_string()
+        }
+    );
+}
+
+#[test]
+fn test_classify_download_with_content_disposition_and_security_rejections() {
+    assert_eq!(
+        classify_download(
+            "application/octet-stream",
+            "https://moodle/download.php?id=99",
+            Some("attachment; filename*=UTF-8''Relat%C3%B3rio%20Final.docx")
+        ),
+        MediaClassification::AutoDownload {
+            mime: "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                .to_string(),
+            extension: "docx".to_string()
+        }
+    );
+    assert_eq!(
+        classify_download(
+            "application/zip",
+            "https://moodle/download.php?id=100",
+            Some("attachment; filename=\"codigo_fonte.zip\"")
+        ),
+        MediaClassification::AutoDownload {
+            mime: "application/zip".to_string(),
+            extension: "zip".to_string()
+        }
+    );
+    assert_eq!(
+        extract_content_disposition_filename("attachment; filename=\"../evil/planilha.xlsx\""),
+        Some("planilha.xlsx".to_string())
+    );
+    // Macros, executáveis e scripts não podem entrar no AutoDownload
+    for bad in [
+        "https://moodle/macro.docm",
+        "https://moodle/macro.xlsm",
+        "https://moodle/run.exe",
+        "https://moodle/script.js",
+    ] {
+        assert!(
+            matches!(
+                classify_content_type("application/octet-stream", bad),
+                MediaClassification::Other { ref extension, .. } if extension == "bin"
+            ),
+            "{bad} deve continuar como Other (.bin)"
+        );
+    }
 }
 
 #[test]
