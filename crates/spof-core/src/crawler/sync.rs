@@ -1,8 +1,8 @@
 use crate::auth::{session::parser::extract_sesskey, MoodleClient, MoodleSession};
 use crate::crawler::ajax::{fetch_ajax_courses, is_session_rejected};
 use crate::crawler::{
-    assignment_parser, book_parser, folder_parser, forum_parser, inline_images, parser, resource,
-    AttachmentLink,
+    activity_page_parser, assignment_parser, book_parser, folder_parser, forum_parser,
+    inline_images, parser, resource, AttachmentLink,
 };
 use crate::error::{Result, SpofError};
 use crate::models::{Activity, ActivityFile, ActivityType};
@@ -122,6 +122,19 @@ impl CourseCrawler {
             ActivityType::Other(m) if m == "book" => {
                 let (html_path, _) = self
                     .cache_book_activity(&http, session, &activity, url, allow_video, false)
+                    .await?;
+                return Ok(html_path);
+            }
+            t if activity_page_parser::is_readable_interactive_module(t) => {
+                let (html_path, _) = self
+                    .cache_interactive_module_activity(
+                        &http,
+                        session,
+                        &activity,
+                        url,
+                        allow_video,
+                        false,
+                    )
                     .await?;
                 return Ok(html_path);
             }
@@ -510,6 +523,78 @@ impl CourseCrawler {
         Ok((path_str, 1 + extra))
     }
 
+    fn save_interactive_module_content(
+        &self,
+        act: &Activity,
+        due_date: Option<chrono::DateTime<chrono::Utc>>,
+        description_html: Option<&str>,
+        html_doc: &str,
+    ) -> Result<String> {
+        if due_date.is_some() {
+            let _ = self
+                .db
+                .update_activity_submission_details(act.id, act.is_submitted, due_date);
+        }
+        if let Some(desc) = description_html {
+            let _ = self.db.update_activity_description(act.id, desc);
+        }
+        self.save_offline_html(act, html_doc)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn apply_interactive_module_html(
+        &self,
+        act: &Activity,
+        html: &str,
+    ) -> Result<(String, Vec<AttachmentLink>)> {
+        let parsed = activity_page_parser::parse_interactive_module(html, &act.title);
+        let path_str = self.save_interactive_module_content(
+            act,
+            parsed.due_date,
+            parsed.description_html.as_deref(),
+            &parsed.html_document,
+        )?;
+        Ok((path_str, parsed.attachments))
+    }
+
+    async fn cache_interactive_module_activity(
+        &self,
+        http: &reqwest::Client,
+        session: &MoodleSession,
+        act: &Activity,
+        module_url: &str,
+        allow_video: bool,
+        ignore_attachment_errors: bool,
+    ) -> Result<(String, usize)> {
+        let html = fetch_html(http, session, module_url).await?;
+        let parsed = activity_page_parser::parse_interactive_module(&html, &act.title);
+        let inlined_desc = match &parsed.description_html {
+            Some(desc) => Some(inline_images::inline_pluginfile_images(http, session, desc).await),
+            None => None,
+        };
+        let inlined_doc =
+            inline_images::inline_pluginfile_images(http, session, &parsed.html_document).await;
+        let path_str = self.save_interactive_module_content(
+            act,
+            parsed.due_date,
+            inlined_desc.as_deref(),
+            &inlined_doc,
+        )?;
+        let extra = if parsed.attachments.is_empty() {
+            0
+        } else {
+            match self
+                .download_attachments_list(http, session, act, &parsed.attachments, allow_video)
+                .await
+            {
+                Ok(n) => n,
+                Err(_) if ignore_attachment_errors => 0,
+                Err(e) => return Err(e),
+            }
+        };
+        Ok((path_str, 1 + extra))
+    }
+
     async fn download_attachments_list(
         &self,
         http: &reqwest::Client,
@@ -669,6 +754,17 @@ impl CourseCrawler {
             }
             return self
                 .cache_book_activity(http, session, act, act_url, false, true)
+                .await
+                .map(|(_, count)| count)
+                .unwrap_or(0);
+        }
+
+        if activity_page_parser::is_readable_interactive_module(&act.activity_type) {
+            if has_existing_html_file(&self.db, act.id) {
+                return 0;
+            }
+            return self
+                .cache_interactive_module_activity(http, session, act, act_url, false, true)
                 .await
                 .map(|(_, count)| count)
                 .unwrap_or(0);

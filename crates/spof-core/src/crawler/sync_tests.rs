@@ -375,3 +375,60 @@ fn test_apply_page_html_saves_html_file_even_when_pluginfile_link_exists() {
     );
     assert_eq!(updated.content_mime.as_deref(), Some("text/html"));
 }
+
+#[test]
+fn test_apply_interactive_module_html_saves_quiz_due_date_description_and_html() {
+    let dir = tempfile::TempDir::new().unwrap();
+    let db = Database::open_in_memory().unwrap();
+    let client = MoodleClient::new("https://moodle.if.edu.br".to_string()).unwrap();
+    let crawler = CourseCrawler::new(db.clone(), client).with_cache_dir(dir.path().to_path_buf());
+    crawler
+        .sync_from_dashboard_html(
+            r#"<a href="https://moodle.if.edu.br/course/view.php?id=1">Disciplina 1</a>"#,
+        )
+        .unwrap();
+
+    let course_html = r#"
+        <html>
+            <li id="section-1" class="section" data-id="1001">
+                <span class="sectionname">Semana 1</span>
+                <ul class="section">
+                    <li id="module-60" class="activity quiz">
+                        <a href="https://moodle.if.edu.br/mod/quiz/view.php?id=60"><span class="instancename">Prova 1</span></a>
+                    </li>
+                </ul>
+            </li>
+        </html>
+    "#;
+    crawler.sync_from_course_html(1, course_html).unwrap();
+
+    let act = db.get_activity(60).unwrap().unwrap();
+    let quiz_html = r#"
+        <html>
+            <div role="main">
+                <h2>Prova 1</h2>
+                <div class="activity-dates">
+                    <div><strong>Fecha:</strong> 22/12/2026 23:59</div>
+                </div>
+                <div id="intro"><p>Leia o enunciado com calma.</p></div>
+                <table class="quizattemptsummary"><tr><td>Tentativa 1</td><td>Finalizada</td></tr></table>
+            </div>
+        </html>
+    "#;
+
+    let (saved_path, _) = crawler
+        .apply_interactive_module_html(&act, quiz_html)
+        .unwrap();
+    assert!(saved_path.ends_with(".html"));
+    let disk_html = std::fs::read_to_string(&saved_path).unwrap();
+    assert!(disk_html.contains("Tentativa 1"));
+
+    let updated = db.get_activity(60).unwrap().unwrap();
+    assert!(updated.due_date.is_some());
+    assert!(updated
+        .description
+        .as_deref()
+        .unwrap()
+        .contains("Leia o enunciado com calma."));
+    assert_eq!(updated.content_mime.as_deref(), Some("text/html"));
+}

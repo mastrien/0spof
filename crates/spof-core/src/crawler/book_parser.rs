@@ -60,7 +60,7 @@ fn normalize_text(raw: &str) -> String {
     raw.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-fn wrap_html_document(title: &str, body_html: &str) -> String {
+pub(crate) fn wrap_html_document(title: &str, body_html: &str) -> String {
     format!(
         "<!DOCTYPE html>\n<html lang=\"pt-BR\">\n<head>\n<meta charset=\"utf-8\">\n<title>{}</title>\n</head>\n<body>\n<h1>{}</h1>\n{}\n</body>\n</html>\n",
         escape_html(title),

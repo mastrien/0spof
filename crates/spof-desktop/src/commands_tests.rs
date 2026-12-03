@@ -702,4 +702,9 @@ fn test_desktop_ui_supports_multiple_activity_files() {
             && app_js.contains(r#"else if (act.activity_type === "label")"#),
         "app.js deve exibir rótulos mod/label como disponíveis offline"
     );
+    assert!(
+        app_js.contains(r#"glossary: { label: "GLS""#)
+            && app_js.contains("Baixar conteúdo"),
+        "app.js deve rotular e oferecer download offline para módulos interativos (quiz/formulários/glossário/wiki)"
+    );
 }
