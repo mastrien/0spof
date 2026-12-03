@@ -550,19 +550,22 @@ pub async fn check_moodle_connection(session: Option<MoodleSession>) -> MoodleCo
     };
 
     let base_url = session.base_url.clone();
-    let client = match MoodleClient::with_timeout(base_url.clone(), std::time::Duration::from_secs(8))
-    {
-        Ok(c) => c.with_session(session),
-        Err(e) => {
-            return classify_connection_check(base_url, false, Err(e.to_string()), checked_at);
-        }
-    };
+    let client =
+        match MoodleClient::with_timeout(base_url.clone(), std::time::Duration::from_secs(8)) {
+            Ok(c) => c.with_session(session),
+            Err(e) => {
+                return classify_connection_check(base_url, false, Err(e.to_string()), checked_at);
+            }
+        };
 
     if !client.check_health().await {
         return classify_connection_check(base_url, false, Ok(false), checked_at);
     }
 
-    let session_check = client.verify_session_online().await.map_err(|e| e.to_string());
+    let session_check = client
+        .verify_session_online()
+        .await
+        .map_err(|e| e.to_string());
     classify_connection_check(base_url, true, session_check, checked_at)
 }
 
@@ -885,7 +888,11 @@ mod tests {
         );
         assert!(expired.reachable);
         assert!(!expired.session_valid);
-        assert!(expired.error.as_deref().unwrap().contains("Sessão expirada"));
+        assert!(expired
+            .error
+            .as_deref()
+            .unwrap()
+            .contains("Sessão expirada"));
 
         let net_err = classify_connection_check(
             "https://moodle.example".into(),
