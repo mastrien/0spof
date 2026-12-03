@@ -87,6 +87,7 @@ CourseExportPreview exportPreview({bool withActivity = false}) => CourseExportPr
 
 class FakeStore extends Store {
   final calls = <({int assignId, String path, bool fetchTsa})>[];
+  final downloadedIds = <int>[];
   CourseExportPreview? preview;
   Object? enqueueError;
   /// Quando definido, força `has_tsa_token` (simula a TSA fora do ar com `false`).
@@ -104,6 +105,12 @@ class FakeStore extends Store {
     if (enqueueError != null) throw enqueueError!;
     calls.add((assignId: assignId, path: pickedPath, fetchTsa: fetchTsa));
     return EnqueueResult.fromJson({'outbox_id': 7, 'file_hash': 'h', 'has_tsa_token': tsaToken ?? fetchTsa});
+  }
+
+  @override
+  Future<String> downloadMedia(int activityId, {bool allowVideo = false}) async {
+    downloadedIds.add(activityId);
+    return '/tmp/anexo_$activityId.pdf';
   }
 
   @override
@@ -167,26 +174,37 @@ double contrastRatio(Color a, Color b) {
 }
 
 
-Section sectionOf(int id, String name, List<Map<String, dynamic>> acts) => Section.fromJson({
+Section sectionOf(int id, String name, List<Map<String, dynamic>> acts, {String? summary}) => Section.fromJson({
       'id': id,
       'name': name,
-      'summary': null,
+      'summary': summary,
       'activities': acts,
     });
 
-Map<String, dynamic> actJson(int id, String title, String type,
-        {String? mime, String? localPath, String? due, bool submitted = false}) =>
+Map<String, dynamic> actJson(
+  int id,
+  String title,
+  String type, {
+  String? mime,
+  String? localPath,
+  String? due,
+  bool submitted = false,
+  String? url,
+  String? description,
+  List<Map<String, dynamic>> files = const [],
+}) =>
     {
       'id': id,
       'section_id': 1,
       'title': title,
       'activity_type': type,
-      'url': null,
-      'description': null,
+      'url': url,
+      'description': description,
       'local_file_path': localPath,
       'content_mime': mime,
       'due_date': due,
       'is_submitted': submitted,
+      'files': files,
     };
 
 /// Prazo muito no futuro: estável sem depender do relógio real (é "futuro" em qualquer fuso).
