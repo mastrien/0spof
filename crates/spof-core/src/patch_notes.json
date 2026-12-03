@@ -1,5 +1,40 @@
 [
   {
+    "version": "0.7.0",
+    "date": "2026-12-03",
+    "title": "Leitor de PDF integrado, cobertura offline completa e reconexão automática",
+    "highlights": [
+      {
+        "kind": "novo",
+        "text": "Leitor de PDF embutido no desktop (pdf.js): abra apostilas e enunciados diretamente dentro do app pelo botão \"Ler PDF\", totalmente offline."
+      },
+      {
+        "kind": "novo",
+        "text": "Múltiplos arquivos por atividade: pastas (mod/folder), tarefas e fóruns agora salvam todos os anexos localmente, com botões individuais no desktop e abertura pelos leitores padrão do sistema no celular."
+      },
+      {
+        "kind": "novo",
+        "text": "Suporte ampliado de formatos offline: documentos Office e OpenDocument (.doc, .docx, .xls, .xlsx, .ppt, .pptx, .odt, .ods, .odp, .rtf), arquivos compactados (.zip), textos (.txt, .md, .csv) e áudios (.mp3, .m4a, .wav, .ogg, .flac, .aac) são baixados preservando a extensão real."
+      },
+      {
+        "kind": "novo",
+        "text": "Livros (mod/book), rótulos (mod/label) e módulos interativos (questionários, formulários, enquetes, glossários, wikis e lições) agora são salvos para leitura offline, com imagens embutidas e capítulos reunidos."
+      },
+      {
+        "kind": "novo",
+        "text": "Monitoramento de conexão no desktop: o app verifica periodicamente se o Moodle voltou ao ar e se a sessão continua ativa, diferenciando \"Moodle inacessível\" de \"Sessão expirada\" e sincronizando automaticamente quando o acesso retorna."
+      },
+      {
+        "kind": "melhoria",
+        "text": "Tarefas (assign) e fóruns/avisos (forum) agora exibem enunciados, mensagens e anexos tanto no desktop quanto no celular, incluindo o botão manual \"Baixar anexo\" no app mobile."
+      },
+      {
+        "kind": "correcao",
+        "text": "Ícones SVG e pequenas imagens vindas do Moodle em descrições HTML agora mantêm tamanho contido e não ocupam a largura inteira da tela."
+      }
+    ]
+  },
+  {
     "version": "0.6.1",
     "date": "2026-11-30",
     "title": "Ícone oficial de volta na barra lateral do desktop",
