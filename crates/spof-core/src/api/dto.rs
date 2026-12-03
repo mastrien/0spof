@@ -256,3 +256,14 @@ pub struct FileInfoDto {
     pub name: String,
     pub size_bytes: u64,
 }
+
+/// Estado online do Moodle e validade remota da sessão configurada.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct MoodleConnectionDto {
+    pub has_session: bool,
+    pub base_url: Option<String>,
+    pub reachable: bool,
+    pub session_valid: bool,
+    pub checked_at: String,
+    pub error: Option<String>,
+}

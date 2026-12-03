@@ -1,6 +1,6 @@
 use crate::dto::{
-    CourseDto, EnqueueResultDto, OutboxItemDto, ProofDto, SectionDto, SessionInfoDto,
-    SyncSummaryDto, SystemStatusDto, UpcomingDeadlineDto,
+    CourseDto, EnqueueResultDto, MoodleConnectionDto, OutboxItemDto, ProofDto, SectionDto,
+    SessionInfoDto, SyncSummaryDto, SystemStatusDto, UpcomingDeadlineDto,
 };
 use spof_core::api;
 use spof_core::auth::MoodleSession;
@@ -140,6 +140,11 @@ pub async fn handle_sync_moodle(state: &AppState) -> Result<SyncSummaryDto, Stri
         "Nenhuma sessão configurada. Configure a conexão nas Configurações.".to_string()
     })?;
     api::sync_moodle(&state.db, session, None).await
+}
+
+pub async fn handle_check_moodle_connection(state: &AppState) -> MoodleConnectionDto {
+    let session = current_session(state);
+    api::check_moodle_connection(session).await
 }
 
 pub async fn handle_download_activity_media(

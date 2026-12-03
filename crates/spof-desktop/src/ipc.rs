@@ -1,9 +1,10 @@
 use crate::auth_window::handle_open_moodle_login_window;
 use crate::commands::{
-    handle_download_activity_media, handle_enqueue_submission, handle_get_course_details,
-    handle_get_courses, handle_get_outbox_items, handle_get_session_info,
-    handle_get_submission_proof, handle_get_system_status, handle_get_upcoming_deadlines,
-    handle_open_target, handle_save_session, handle_set_course_muted, handle_sync_moodle, AppState,
+    handle_check_moodle_connection, handle_download_activity_media, handle_enqueue_submission,
+    handle_get_course_details, handle_get_courses, handle_get_outbox_items,
+    handle_get_session_info, handle_get_submission_proof, handle_get_system_status,
+    handle_get_upcoming_deadlines, handle_open_target, handle_save_session,
+    handle_set_course_muted, handle_sync_moodle, AppState,
 };
 use crate::data_commands::{
     handle_check_for_updates, handle_export_course_package, handle_export_data,
@@ -11,9 +12,9 @@ use crate::data_commands::{
     handle_import_package_bytes, handle_logout, handle_wipe_all_data,
 };
 use crate::dto::{
-    CourseDto, CourseExportPreviewDto, EnqueueResultDto, ImportSummaryDto, OutboxItemDto, ProofDto,
-    SectionDto, SessionInfoDto, SyncSummaryDto, SystemStatusDto, UpcomingDeadlineDto,
-    UpdateInfoDto,
+    CourseDto, CourseExportPreviewDto, EnqueueResultDto, ImportSummaryDto, MoodleConnectionDto,
+    OutboxItemDto, ProofDto, SectionDto, SessionInfoDto, SyncSummaryDto, SystemStatusDto,
+    UpcomingDeadlineDto, UpdateInfoDto,
 };
 use crate::offline_view::{
     handle_get_open_capabilities, handle_read_offline_page, handle_read_offline_pdf,
@@ -100,6 +101,13 @@ pub fn get_session_info(state: tauri::State<'_, Arc<AppState>>) -> SessionInfoDt
 #[tauri::command]
 pub async fn sync_moodle(state: tauri::State<'_, Arc<AppState>>) -> Result<SyncSummaryDto, String> {
     handle_sync_moodle(&state).await
+}
+
+#[tauri::command]
+pub async fn check_moodle_connection(
+    state: tauri::State<'_, Arc<AppState>>,
+) -> Result<MoodleConnectionDto, String> {
+    Ok(handle_check_moodle_connection(&state).await)
 }
 
 #[tauri::command]

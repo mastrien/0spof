@@ -16,8 +16,8 @@ use crate::storage::{
 };
 use dto::{
     ActivityDto, ActivityFileDto, CourseDto, CourseExportPreviewDto, EnqueueResultDto,
-    ExportItemPreviewDto, ExportSectionPreviewDto, ImportSummaryDto, OutboxItemDto, ProofDto,
-    SectionDto, SyncSummaryDto, SystemStatusDto, UpcomingDeadlineDto,
+    ExportItemPreviewDto, ExportSectionPreviewDto, ImportSummaryDto, MoodleConnectionDto,
+    OutboxItemDto, ProofDto, SectionDto, SyncSummaryDto, SystemStatusDto, UpcomingDeadlineDto,
 };
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -489,6 +489,86 @@ pub fn import_package_file(
     Ok(import_summary_dto(summary))
 }
 
+/// Classifica o resultado da sondagem de conectividade e sessão do Moodle.
+pub fn classify_connection_check(
+    base_url: String,
+    reachable: bool,
+    session_check: std::result::Result<bool, String>,
+    checked_at: String,
+) -> MoodleConnectionDto {
+    if !reachable {
+        return MoodleConnectionDto {
+            has_session: true,
+            base_url: Some(base_url),
+            reachable: false,
+            session_valid: false,
+            checked_at,
+            error: Some("Moodle inacessível no momento".to_string()),
+        };
+    }
+
+    match session_check {
+        Ok(true) => MoodleConnectionDto {
+            has_session: true,
+            base_url: Some(base_url),
+            reachable: true,
+            session_valid: true,
+            checked_at,
+            error: None,
+        },
+        Ok(false) => MoodleConnectionDto {
+            has_session: true,
+            base_url: Some(base_url),
+            reachable: true,
+            session_valid: false,
+            checked_at,
+            error: Some("Sessão expirada ou rejeitada pelo Moodle".to_string()),
+        },
+        Err(e) => MoodleConnectionDto {
+            has_session: true,
+            base_url: Some(base_url),
+            reachable: false,
+            session_valid: false,
+            checked_at,
+            error: Some(e),
+        },
+    }
+}
+
+/// Verifica se o Moodle remoto está acessível (`check_health`) e se o cookie ainda é válido (`verify_session_online`).
+pub async fn check_moodle_connection(session: Option<MoodleSession>) -> MoodleConnectionDto {
+    let checked_at = chrono::Utc::now().to_rfc3339();
+    let Some(session) = session else {
+        return MoodleConnectionDto {
+            has_session: false,
+            base_url: None,
+            reachable: false,
+            session_valid: false,
+            checked_at,
+            error: None,
+        };
+    };
+
+    let base_url = session.base_url.clone();
+    let client =
+        match MoodleClient::with_timeout(base_url.clone(), std::time::Duration::from_secs(8)) {
+            Ok(c) => c.with_session(session),
+            Err(e) => {
+                return classify_connection_check(base_url, false, Err(e.to_string()), checked_at);
+            }
+        };
+
+    if !client.check_health().await {
+        return classify_connection_check(base_url, false, Ok(false), checked_at);
+    }
+
+    let session_check = client
+        .verify_session_online()
+        .await
+        .map_err(|e| e.to_string());
+    classify_connection_check(base_url, true, session_check, checked_at)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -771,5 +851,68 @@ mod tests {
         assert!(item.is_pdf);
         assert_eq!(item.file_size_bytes, Some(314));
         assert_eq!(item.file_name.as_deref(), Some("501_fig.png (+1)"));
+    }
+
+    #[test]
+    fn classify_connection_check_covers_all_connectivity_and_session_states() {
+        let offline = classify_connection_check(
+            "https://moodle.example".into(),
+            false,
+            Ok(true),
+            "2026-12-03T00:00:00Z".into(),
+        );
+        assert!(offline.has_session);
+        assert!(!offline.reachable);
+        assert!(!offline.session_valid);
+        assert!(offline
+            .error
+            .as_deref()
+            .unwrap()
+            .contains("Moodle inacessível"));
+
+        let ok = classify_connection_check(
+            "https://moodle.example".into(),
+            true,
+            Ok(true),
+            "2026-12-03T00:00:00Z".into(),
+        );
+        assert!(ok.reachable);
+        assert!(ok.session_valid);
+        assert!(ok.error.is_none());
+
+        let expired = classify_connection_check(
+            "https://moodle.example".into(),
+            true,
+            Ok(false),
+            "2026-12-03T00:00:00Z".into(),
+        );
+        assert!(expired.reachable);
+        assert!(!expired.session_valid);
+        assert!(expired
+            .error
+            .as_deref()
+            .unwrap()
+            .contains("Sessão expirada"));
+
+        let net_err = classify_connection_check(
+            "https://moodle.example".into(),
+            true,
+            Err("timeout ao ler /my/".into()),
+            "2026-12-03T00:00:00Z".into(),
+        );
+        assert!(!net_err.reachable);
+        assert!(!net_err.session_valid);
+        assert_eq!(net_err.error.as_deref(), Some("timeout ao ler /my/"));
+    }
+
+    #[tokio::test]
+    async fn check_moodle_connection_without_session_returns_disconnected_without_network() {
+        let status = check_moodle_connection(None).await;
+        assert!(!status.has_session);
+        assert!(status.base_url.is_none());
+        assert!(!status.reachable);
+        assert!(!status.session_valid);
+        assert!(status.error.is_none());
+        assert!(!status.checked_at.is_empty());
     }
 }
