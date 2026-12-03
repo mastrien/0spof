@@ -296,7 +296,7 @@ void main() {
       expect(find.text('TXT'), findsOneWidget);
       expect(find.text('Offline'), findsOneWidget);
 
-      await tester.tap(find.text('Entrega Projeto'));
+      await tester.tap(find.text('Entrega Projeto').last);
       await tester.pumpAndSettle();
       expect(find.textContaining('Subam o código'), findsOneWidget);
       expect(find.text('Baixar anexo'), findsOneWidget);

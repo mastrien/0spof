@@ -35,6 +35,7 @@ const _directDownloadTypes = {
 };
 
 final _scriptStyleRe = RegExp(r'<(script|style)\b[^>]*>[\s\S]*?</\1>', caseSensitive: false);
+final _sourceSpaceRe = RegExp(r'[\r\n\t ]+');
 final _blockBreakRe = RegExp(r'<br\s*/?>|</(?:p|div|li|tr|h[1-6]|blockquote|section|article)>', caseSensitive: false);
 final _listItemRe = RegExp(r'<li\b[^>]*>', caseSensitive: false);
 final _htmlTagRe = RegExp(r'<[^>]+>');
@@ -47,6 +48,7 @@ String stripHtmlToPlainText(String html) {
   if (html.trim().isEmpty) return '';
   var text = html
       .replaceAll(_scriptStyleRe, ' ')
+      .replaceAll(_sourceSpaceRe, ' ')
       .replaceAll(_blockBreakRe, '\n')
       .replaceAll(_listItemRe, '• ')
       .replaceAll(_htmlTagRe, '');
@@ -64,7 +66,6 @@ String stripHtmlToPlainText(String html) {
       _ => m[0]!,
     },
   );
-  text = text.replaceAll('\r\n', '\n').replaceAll('\r', '\n');
   final lines = text.split('\n').map((l) => l.replaceAll(_horizSpaceRe, ' ').trim()).toList();
   return lines.join('\n').replaceAll(_multiBlankRe, '\n\n').trim();
 }

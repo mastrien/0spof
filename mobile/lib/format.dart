@@ -102,7 +102,6 @@ IconData typeIcon(String t) => switch (t) {
       'quiz' => Icons.quiz_outlined,
       'book' => Icons.menu_book_outlined,
       'label' => Icons.notes_outlined,
-      'page' => Icons.article_outlined,
       _ => Icons.extension_outlined,
     };
 
