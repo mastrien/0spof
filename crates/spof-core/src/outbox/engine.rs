@@ -6,7 +6,6 @@ use crate::storage::Database;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
-use std::time::Duration;
 
 /// Cryptographic evidence report for an assignment submitted during an outage.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -140,8 +139,6 @@ token com ferramenta própria (ex.: openssl ts -verify) antes de apresentá-lo.
 pub struct OutboxEngine {
     db: Database,
     tsa_client: TsaClient,
-    max_retries: u32,
-    base_backoff_secs: u64,
 }
 
 impl OutboxEngine {
@@ -149,32 +146,12 @@ impl OutboxEngine {
         Self {
             db,
             tsa_client: TsaClient::new(None),
-            max_retries: 5,
-            base_backoff_secs: 30,
         }
     }
 
     pub fn with_tsa_client(mut self, tsa_client: TsaClient) -> Self {
         self.tsa_client = tsa_client;
         self
-    }
-
-    pub fn with_max_retries(mut self, retries: u32) -> Self {
-        self.max_retries = retries;
-        self
-    }
-
-    pub fn with_base_backoff_secs(mut self, secs: u64) -> Self {
-        self.base_backoff_secs = secs;
-        self
-    }
-
-    /// Backoff exponencial 2^retry_count. ATENÇÃO: hoje não existe laço de retentativa nem envio
-    /// ao Moodle; esta função (e `max_retries`) só é usada em testes, reservada para um futuro
-    /// worker de envio.
-    pub fn calculate_backoff(&self, retry_count: u32) -> Duration {
-        let factor = 2u64.saturating_pow(retry_count.min(6));
-        Duration::from_secs(self.base_backoff_secs.saturating_mul(factor))
     }
 
     /// Enqueues a local file into the outbox for an assignment.
@@ -233,7 +210,7 @@ impl OutboxEngine {
         Ok(SubmissionProof::from_outbox_item(&item).with_due_date(due_date))
     }
 
-    /// Fetches all items that are ready to be dispatched or retried.
+    /// Fetches all locally queued items awaiting manual submission.
     pub fn get_pending_items(&self) -> Result<Vec<OutboxItem>> {
         self.db.get_pending_outbox_items()
     }
@@ -246,14 +223,27 @@ mod tests {
     use tempfile::NamedTempFile;
 
     #[test]
-    fn test_backoff_calculation() {
+    fn test_get_pending_items_excludes_delivered_and_keeps_pending_and_failed() {
         let db = Database::open_in_memory().unwrap();
-        let engine = OutboxEngine::new(db).with_base_backoff_secs(10);
 
-        assert_eq!(engine.calculate_backoff(0), Duration::from_secs(10)); // 10 * 1
-        assert_eq!(engine.calculate_backoff(1), Duration::from_secs(20)); // 10 * 2
-        assert_eq!(engine.calculate_backoff(2), Duration::from_secs(40)); // 10 * 4
-        assert_eq!(engine.calculate_backoff(3), Duration::from_secs(80)); // 10 * 8
+        let pending = OutboxItem::new(1, "p.pdf".into(), "h1".into(), "/tmp/p.pdf".into());
+        db.insert_outbox_item(&pending).unwrap();
+
+        let mut failed = OutboxItem::new(2, "f.pdf".into(), "h2".into(), "/tmp/f.pdf".into());
+        failed.record_failure("Erro anterior".into());
+        db.insert_outbox_item(&failed).unwrap();
+
+        let mut delivered = OutboxItem::new(3, "d.pdf".into(), "h3".into(), "/tmp/d.pdf".into());
+        delivered.record_success();
+        db.insert_outbox_item(&delivered).unwrap();
+
+        let engine = OutboxEngine::new(db);
+        let open = engine.get_pending_items().unwrap();
+        let names: Vec<&str> = open.iter().map(|i| i.filename.as_str()).collect();
+        assert_eq!(open.len(), 2);
+        assert!(names.contains(&"p.pdf"));
+        assert!(names.contains(&"f.pdf"));
+        assert!(!names.contains(&"d.pdf"));
     }
 
     #[tokio::test]
