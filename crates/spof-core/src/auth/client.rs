@@ -15,14 +15,19 @@ pub struct MoodleClient {
 }
 
 impl MoodleClient {
-    /// Creates a new MoodleClient pointing to the specified base URL.
+    /// Creates a new MoodleClient pointing to the specified base URL with default timeout.
     pub fn new(base_url: String) -> Result<Self> {
+        Self::with_timeout(base_url, Duration::from_secs(15))
+    }
+
+    /// Creates a new MoodleClient pointing to the specified base URL with a custom timeout.
+    pub fn with_timeout(base_url: String, timeout: Duration) -> Result<Self> {
         let mut headers = HeaderMap::new();
         headers.insert(USER_AGENT, HeaderValue::from_static(DEFAULT_USER_AGENT));
 
         let http = reqwest::Client::builder()
             .default_headers(headers)
-            .timeout(Duration::from_secs(15))
+            .timeout(timeout)
             .redirect(reqwest::redirect::Policy::limited(10))
             .build()
             .map_err(|e| SpofError::Network(format!("Failed to build HTTP client: {}", e)))?;
@@ -55,6 +60,11 @@ impl MoodleClient {
             Ok(resp) => resp.status().is_success() || resp.status().is_redirection(),
             Err(_) => false,
         }
+    }
+
+    /// Returns true if the URL points to a Moodle login page (cookie expired/rejected).
+    pub fn is_login_redirect_url(url: &str) -> bool {
+        url.contains("/login/") || url.contains("login.php")
     }
 
     /// Inspects an HTML body to determine if the user is authenticated in Moodle.
@@ -90,6 +100,10 @@ impl MoodleClient {
             .send()
             .await
             .map_err(|e| SpofError::Network(format!("Failed to verify session: {}", e)))?;
+
+        if Self::is_login_redirect_url(resp.url().as_str()) {
+            return Ok(false);
+        }
 
         if !resp.status().is_success() {
             return Ok(false);
@@ -137,5 +151,25 @@ mod tests {
             </html>
         "#;
         assert!(!MoodleClient::is_authenticated_html(logged_out_html));
+    }
+
+    #[test]
+    fn test_with_timeout_and_login_redirect_detection() {
+        let client = MoodleClient::with_timeout(
+            "https://moodle.ifsp.edu.br/".to_string(),
+            Duration::from_secs(5),
+        )
+        .unwrap();
+        assert_eq!(client.base_url(), "https://moodle.ifsp.edu.br");
+
+        assert!(MoodleClient::is_login_redirect_url(
+            "https://moodle.ifsp.edu.br/login/index.php"
+        ));
+        assert!(MoodleClient::is_login_redirect_url(
+            "https://moodle.ifsp.edu.br/auth/oidc/login.php?wantsurl=/"
+        ));
+        assert!(!MoodleClient::is_login_redirect_url(
+            "https://moodle.ifsp.edu.br/my/courses.php"
+        ));
     }
 }

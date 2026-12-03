@@ -125,6 +125,14 @@ const state = {
   outbox: [],
   outboxError: null,
   session: { is_authenticated: false, base_url: null },
+  connection: {
+    has_session: false,
+    reachable: null,
+    session_valid: null,
+    checked_at: null,
+    error: null,
+    autoSyncing: false,
+  },
   // id da atividade -> atividade + dados da disciplina (montado a partir de get_course_details)
   activities: new Map(),
   syncError: null,
@@ -321,25 +329,16 @@ async function doRefreshData() {
 
     const sessionInfo = await invoke("get_session_info");
     state.session = sessionInfo;
-    const dot = document.getElementById("session-dot");
-    const txt = document.getElementById("session-text");
-    const activeCard = document.getElementById("session-active-card");
-    const activeUrl = document.getElementById("session-connected-url");
-
-    if (sessionInfo.is_authenticated) {
-      dot.className = "dot online";
-      txt.innerText = "Sessão ativa";
+    if (!sessionInfo.is_authenticated) {
+      resetConnectionState();
+    } else {
+      state.connection.has_session = true;
       const urlInput = document.getElementById("moodle-url");
       if (urlInput && !urlInput.value && sessionInfo.base_url) {
         urlInput.value = sessionInfo.base_url;
       }
-      if (activeCard) activeCard.style.display = "flex";
-      if (activeUrl) activeUrl.innerText = `${hostOf(sessionInfo.base_url)} · sessão válida`;
-    } else {
-      dot.className = "dot offline";
-      txt.innerText = "Sessão desconectada";
-      if (activeCard) activeCard.style.display = "none";
     }
+    renderSessionStatus();
 
     await loadCourses();
     await loadActivityIndex();
@@ -358,6 +357,90 @@ async function doRefreshData() {
   }
 }
 
+function resetConnectionState() {
+  state.connection = {
+    has_session: false,
+    reachable: null,
+    session_valid: null,
+    checked_at: null,
+    error: null,
+    autoSyncing: false,
+  };
+}
+
+function shouldTriggerReconnectSync({ hasSession, prevReachable, nowReachable, sessionValid, syncInFlight, hadSyncError }) {
+  return Boolean(
+    hasSession &&
+      nowReachable === true &&
+      sessionValid === true &&
+      !syncInFlight &&
+      (prevReachable === false || hadSyncError === true)
+  );
+}
+
+function describeSessionStatus(sessionInfo, conn) {
+  if (!sessionInfo || !sessionInfo.is_authenticated) {
+    return {
+      dotClass: "dot offline",
+      sidebarText: "Sessão desconectada",
+      showCard: false,
+      cardText: "",
+      banner: null,
+    };
+  }
+  const host = hostOf(sessionInfo.base_url);
+  if (conn && conn.reachable === false) {
+    return {
+      dotClass: "dot offline",
+      sidebarText: "Moodle inacessível",
+      showCard: true,
+      cardText: `${host} · Moodle offline (modo local)`,
+      banner: {
+        title: "Moodle inacessível no momento",
+        text: "Seus materiais e prazos continuam disponíveis offline. O 0spof sincronizará automaticamente quando o Moodle voltar.",
+        action: { label: "Verificar agora", kind: "ping" },
+      },
+    };
+  }
+  if (conn && conn.reachable === true && conn.session_valid === false) {
+    return {
+      dotClass: "dot offline",
+      sidebarText: "Sessão expirada",
+      showCard: true,
+      cardText: `${host} · sessão expirada no Moodle`,
+      banner: {
+        title: "Sessão do Moodle expirada",
+        text: "O Moodle está acessível, mas o cookie de sessão não é mais aceito. Conecte-se novamente para sincronizar.",
+        action: { label: "Reconectar", tab: "settings" },
+      },
+    };
+  }
+  const sidebarText = conn && conn.autoSyncing ? "Sincronizando..." : "Sessão ativa";
+  const cardText =
+    conn && conn.autoSyncing
+      ? `${host} · sincronizando com o Moodle...`
+      : `${host} · sessão válida`;
+  return {
+    dotClass: "dot online",
+    sidebarText,
+    showCard: true,
+    cardText,
+    banner: null,
+  };
+}
+
+function renderSessionStatus() {
+  const dot = document.getElementById("session-dot");
+  const txt = document.getElementById("session-text");
+  const activeCard = document.getElementById("session-active-card");
+  const activeUrl = document.getElementById("session-connected-url");
+  const info = describeSessionStatus(state.session, state.connection);
+  if (dot) dot.className = info.dotClass;
+  if (txt) txt.innerText = info.sidebarText;
+  if (activeCard) activeCard.style.display = info.showCard ? "flex" : "none";
+  if (activeUrl && info.showCard) activeUrl.innerText = info.cardText;
+}
+
 // Faixa de aviso: só relata o que o app sabe (sessão, falhas registradas na fila, falha de sync).
 // O 0spof não envia nem reenvia ao Moodle sozinho: a entrega final é manual, pelo site.
 function renderConnectionBanner() {
@@ -365,6 +448,7 @@ function renderConnectionBanner() {
   if (!banner) return;
   const open = state.outbox.filter((i) => i.status !== "delivered");
   const failed = open.filter((i) => i.status === "failed");
+  const connBanner = describeSessionStatus(state.session, state.connection).banner;
   let title = "";
   let text = "";
   let action = null;
@@ -386,6 +470,10 @@ function renderConnectionBanner() {
     title = "Sem sessão do Moodle";
     text = `${open.length} ${open.length === 1 ? "entrega registrada localmente aguarda" : "entregas registradas localmente aguardam"} envio manual pelo Moodle. Conectar atualiza prazos e materiais.`;
     action = { label: "Conectar", tab: "settings" };
+  } else if (connBanner) {
+    title = connBanner.title;
+    text = connBanner.text;
+    action = connBanner.action;
   }
 
   if (!title) {
@@ -396,7 +484,10 @@ function renderConnectionBanner() {
   document.getElementById("connection-banner-text").innerText = text;
   const btn = document.getElementById("btn-connection-action");
   btn.innerText = action.label;
-  btn.onclick = () => switchTab(action.tab);
+  btn.onclick =
+    action.kind === "ping"
+      ? () => probeMoodleConnection({ triggerAutoSync: true })
+      : () => switchTab(action.tab);
   banner.style.display = "flex";
 }
 
@@ -407,6 +498,10 @@ function renderSessionDetail() {
   const last = lastSyncIso();
   const parts = [];
   if (host) parts.push(escapeHtml(host));
+  if (state.session.is_authenticated && state.connection.checked_at) {
+    if (state.connection.reachable === false) parts.push("Moodle inacessível");
+    else if (state.connection.session_valid === false) parts.push("Sessão expirada no Moodle");
+  }
   parts.push(last ? `Sincronizado ${escapeHtml(relativeTime(last))}` : "Ainda não sincronizado");
   el.innerHTML = parts.join("<br>");
 }
@@ -1874,7 +1969,9 @@ formSession.addEventListener("submit", async (e) => {
     sessionResult.className = "result-message success";
     sessionResult.innerText = `Sessão para ${res.base_url} salva com sucesso!`;
     sessionResult.style.display = "block";
+    resetConnectionState();
     await refreshData();
+    probeMoodleConnection({ triggerAutoSync: false });
   } catch (err) {
     sessionResult.className = "result-message error";
     sessionResult.innerText = `Erro ao salvar sessão: ${err}`;
@@ -1882,27 +1979,88 @@ formSession.addEventListener("submit", async (e) => {
   }
 });
 
-const btnSync = document.getElementById("btn-sync");
-btnSync.addEventListener("click", async () => {
-  btnSync.disabled = true;
-  const originalText = btnSync.innerHTML;
-  btnSync.innerText = "Sincronizando...";
+let syncInFlight = false;
+let probeInFlight = false;
+const MOODLE_PING_INTERVAL_MS = 60000;
 
+async function runMoodleSync({ silent = false } = {}) {
+  if (syncInFlight) return null;
+  syncInFlight = true;
+  if (silent) {
+    state.connection.autoSyncing = true;
+    renderSessionStatus();
+  } else {
+    btnSync.disabled = true;
+    btnSync.innerText = "Sincronizando...";
+  }
   try {
     const summary = await invoke("sync_moodle");
     state.syncError = null;
-    if (summary.courses_synced === 0) {
-      alert("Sincronização concluída, mas nenhum curso foi encontrado. Verifique seu login no Moodle.");
-    } else {
-      alert(
-        `Sincronização concluída com sucesso!\nCursos atualizados: ${summary.courses_synced}\nSeções indexadas: ${summary.sections_synced}\nAtividades catalogadas: ${summary.activities_synced}\nArquivos/PDFs cacheados offline: ${summary.resources_cached || 0}${summary.report_save_error ? `\nAviso: não foi possível guardar o resumo de novidades (${summary.report_save_error}).` : ""}`
-      );
+    if (!silent) {
+      if (summary.courses_synced === 0) {
+        alert("Sincronização concluída, mas nenhum curso foi encontrado. Verifique seu login no Moodle.");
+      } else {
+        alert(
+          `Sincronização concluída com sucesso!\nCursos atualizados: ${summary.courses_synced}\nSeções indexadas: ${summary.sections_synced}\nAtividades catalogadas: ${summary.activities_synced}\nArquivos/PDFs cacheados offline: ${summary.resources_cached || 0}${summary.report_save_error ? `\nAviso: não foi possível guardar o resumo de novidades (${summary.report_save_error}).` : ""}`
+        );
+      }
     }
     await refreshData();
+    return summary;
   } catch (err) {
     state.syncError = err;
     renderConnectionBanner();
-    alert("Erro na sincronização: " + err);
+    if (!silent) alert("Erro na sincronização: " + err);
+    return null;
+  } finally {
+    syncInFlight = false;
+    state.connection.autoSyncing = false;
+    renderSessionStatus();
+  }
+}
+
+async function probeMoodleConnection({ triggerAutoSync = true } = {}) {
+  if (probeInFlight) return null;
+  if (!state.session || !state.session.is_authenticated) {
+    resetConnectionState();
+    renderSessionStatus();
+    return null;
+  }
+  probeInFlight = true;
+  const prevReachable = state.connection.reachable;
+  const hadSyncError = Boolean(state.syncError);
+  try {
+    const res = await invoke("check_moodle_connection");
+    state.connection = { ...state.connection, ...res };
+    renderSessionStatus();
+    renderConnectionBanner();
+    renderSessionDetail();
+    if (
+      triggerAutoSync &&
+      shouldTriggerReconnectSync({
+        hasSession: res.has_session,
+        prevReachable,
+        nowReachable: res.reachable,
+        sessionValid: res.session_valid,
+        syncInFlight,
+        hadSyncError,
+      })
+    ) {
+      await runMoodleSync({ silent: true });
+    }
+    return res;
+  } catch (_) {
+    return null;
+  } finally {
+    probeInFlight = false;
+  }
+}
+
+const btnSync = document.getElementById("btn-sync");
+btnSync.addEventListener("click", async () => {
+  const originalText = btnSync.innerHTML;
+  try {
+    await runMoodleSync({ silent: false });
   } finally {
     btnSync.disabled = false;
     btnSync.innerHTML = originalText;
@@ -1991,7 +2149,9 @@ if (window.__TAURI__ && window.__TAURI__.event && typeof window.__TAURI__.event.
       sessionRes.innerText = "Conexão institucional estabelecida com sucesso via login oficial!";
       sessionRes.style.display = "block";
     }
+    resetConnectionState();
     await refreshData();
+    probeMoodleConnection({ triggerAutoSync: false });
   });
 }
 
@@ -2112,7 +2272,24 @@ if (searchInput) {
 
 document.getElementById("btn-refresh").addEventListener("click", refreshData);
 updateHeading();
-refreshData();
+refreshData().then(() => probeMoodleConnection({ triggerAutoSync: false }));
+setInterval(() => probeMoodleConnection({ triggerAutoSync: true }), MOODLE_PING_INTERVAL_MS);
+window.addEventListener("online", () => probeMoodleConnection({ triggerAutoSync: true }));
+window.addEventListener("offline", () => {
+  if (state.session && state.session.is_authenticated) {
+    state.connection = {
+      ...state.connection,
+      has_session: true,
+      reachable: false,
+      session_valid: false,
+      checked_at: new Date().toISOString(),
+      error: "Sem conexão de rede",
+    };
+    renderSessionStatus();
+    renderConnectionBanner();
+    renderSessionDetail();
+  }
+});
 
 // ScrollSpy para destacar dinamicamente a seção ativa no sumário
 const mainScrollEl = document.querySelector(".main-content");
@@ -2164,6 +2341,7 @@ if (btnLogout) {
     if (!confirm("Deseja realmente deslogar e apagar a sessão atual?")) return;
     try {
       await invoke("logout");
+      resetConnectionState();
       const moodleCookie = document.getElementById("moodle-cookie");
       if (moodleCookie) moodleCookie.value = "";
       const sessionResult = document.getElementById("session-result");

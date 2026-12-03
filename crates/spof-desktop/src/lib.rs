@@ -82,6 +82,7 @@ pub fn run() {
             ipc::get_submission_proof,
             ipc::save_session,
             ipc::get_session_info,
+            ipc::check_moodle_connection,
             ipc::sync_moodle,
             ipc::download_activity_media,
             ipc::open_target,

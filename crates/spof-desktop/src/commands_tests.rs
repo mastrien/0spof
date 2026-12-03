@@ -708,3 +708,28 @@ fn test_desktop_ui_supports_multiple_activity_files() {
         "app.js deve rotular e oferecer download offline para módulos interativos (quiz/formulários/glossário/wiki)"
     );
 }
+
+#[tokio::test]
+async fn test_check_moodle_connection_without_session() {
+    let db = Database::open_in_memory().unwrap();
+    let state = AppState::new(db);
+    let conn = handle_check_moodle_connection(&state).await;
+    assert!(!conn.has_session);
+    assert!(!conn.reachable);
+    assert!(!conn.session_valid);
+    assert!(conn.base_url.is_none());
+    assert!(conn.error.is_none());
+}
+
+#[test]
+fn test_desktop_ui_wires_connectivity_ping_and_autosync() {
+    let app_js = include_str!("../ui/app.js");
+    assert!(
+        app_js.contains("function shouldTriggerReconnectSync(")
+            && app_js.contains("function describeSessionStatus(")
+            && app_js.contains(r#"invoke("check_moodle_connection")"#)
+            && app_js.contains("probeMoodleConnection(")
+            && app_js.contains(r#"addEventListener("online""#),
+        "app.js precisa sondar o retorno do Moodle via check_moodle_connection e disparar auto-sync"
+    );
+}
