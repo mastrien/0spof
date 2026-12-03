@@ -174,13 +174,23 @@ class _CourseDetailPageState extends State<CourseDetailPage> {
     final sizes = <int, int>{};
     for (final s in sections) {
       for (final a in s.activities) {
-        final path = a.localFilePath;
-        if (path == null) continue;
-        try {
-          sizes[a.id] = await File(path).length();
-        } catch (_) {
-          // arquivo removido do disco: ignora o tamanho
+        final paths = <String>{
+          if (a.localFilePath != null && a.localFilePath!.isNotEmpty) a.localFilePath!,
+          for (final f in a.files)
+            if (f.localFilePath.isNotEmpty) f.localFilePath,
+        };
+        if (paths.isEmpty) continue;
+        var total = 0;
+        var measured = false;
+        for (final path in paths) {
+          try {
+            total += await File(path).length();
+            measured = true;
+          } catch (_) {
+            // arquivo removido do disco: ignora o tamanho
+          }
         }
+        if (measured) sizes[a.id] = total;
       }
     }
     return _Detail(sections, sizes);
@@ -212,13 +222,29 @@ class _CourseDetailPageState extends State<CourseDetailPage> {
       'url' => (label: 'URL', tone: Tone.mut),
       'folder' => (label: 'PAS', tone: Tone.mut),
       'page' => (label: 'PÁG', tone: Tone.info),
+      'book' => (label: 'LIV', tone: Tone.info),
+      'label' => (label: 'TXT', tone: Tone.info),
+      'feedback' || 'questionnaire' => (label: 'FRM', tone: Tone.info),
+      'choice' => (label: 'ESC', tone: Tone.info),
+      'glossary' => (label: 'GLS', tone: Tone.info),
+      'wiki' => (label: 'WKI', tone: Tone.info),
+      'lesson' => (label: 'LIÇ', tone: Tone.info),
       _ => (label: 'ARQ', tone: Tone.mut),
     };
   }
 
   Future<void> _open(Activity a) async {
-    await showActivityActions(context, widget.store,
-        id: a.id, title: a.title, type: a.type, url: a.url, localPath: a.localFilePath);
+    await showActivityActions(
+      context,
+      widget.store,
+      id: a.id,
+      title: a.title,
+      type: a.type,
+      url: a.url,
+      localPath: a.localFilePath,
+      description: a.description,
+      files: a.files,
+    );
     if (mounted) setState(() => _future = _load());
   }
 
@@ -231,7 +257,9 @@ class _CourseDetailPageState extends State<CourseDetailPage> {
         : a.due != null
             ? fmtDue(a.due!)
             : typeLabel(a.type);
-    final Widget? chip = a.localFilePath != null
+    final hasOfflineFiles = a.localFilePath != null || a.files.isNotEmpty;
+    final hasInlineText = a.type == 'label' && stripHtmlToPlainText(a.description ?? '').isNotEmpty;
+    final Widget? chip = (hasOfflineFiles || hasInlineText)
         ? const StatusChip('Offline', tone: Tone.ok)
         : a.submitted
             ? const StatusChip('Enviado', tone: Tone.ok)
@@ -323,7 +351,7 @@ class _CourseDetailPageState extends State<CourseDetailPage> {
           }
           final next = _nextAssign(sections);
           final hasOffline = detail.sizes.isNotEmpty ||
-              sections.any((s) => s.activities.any((a) => a.localFilePath != null));
+              sections.any((s) => s.activities.any((a) => a.localFilePath != null || a.files.isNotEmpty));
           return ListView(
             padding: const EdgeInsets.fromLTRB(16, 14, 16, 24),
             children: [
@@ -416,11 +444,25 @@ class _CourseDetailPageState extends State<CourseDetailPage> {
               ),
             ),
           ),
-          if (open)
+          if (open) ...[
+            if (stripHtmlToPlainText(s.summary ?? '').isNotEmpty) ...[
+              Divider(height: 1, thickness: 1, color: p.divider),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    stripHtmlToPlainText(s.summary ?? ''),
+                    style: TextStyle(fontSize: 13, height: 1.4, color: p.muted),
+                  ),
+                ),
+              ),
+            ],
             for (final a in s.activities) ...[
               Divider(height: 1, thickness: 1, color: p.divider),
               _row(context, a, detail),
             ],
+          ],
         ],
       ),
     );

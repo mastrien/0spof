@@ -29,12 +29,25 @@ class Course {
   static List<Course> parseList(String raw) => _list(raw, Course.fromJson);
 }
 
+class ActivityFile {
+  final int id;
+  final String label, localFilePath;
+  final String? sourceUrl, mime;
+  ActivityFile.fromJson(Map<String, dynamic> j)
+      : id = j['id'],
+        label = j['label'],
+        sourceUrl = j['source_url'],
+        localFilePath = j['local_file_path'],
+        mime = j['content_mime'];
+}
+
 class Activity {
   final int id, sectionId;
   final String title, type;
   final String? url, description, localFilePath, mime;
   final DateTime? due;
   final bool submitted;
+  final List<ActivityFile> files;
   Activity.fromJson(Map<String, dynamic> j)
       : id = j['id'],
         sectionId = j['section_id'],
@@ -45,7 +58,10 @@ class Activity {
         localFilePath = j['local_file_path'],
         mime = j['content_mime'],
         due = j['due_date'] == null ? null : DateTime.parse(j['due_date']).toLocal(),
-        submitted = j['is_submitted'];
+        submitted = j['is_submitted'],
+        files = ((j['files'] as List?) ?? const [])
+            .map((f) => ActivityFile.fromJson(f as Map<String, dynamic>))
+            .toList();
 }
 
 class Section {

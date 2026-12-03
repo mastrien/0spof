@@ -100,6 +100,9 @@ IconData typeIcon(String t) => switch (t) {
       'url' => Icons.link,
       'forum' => Icons.forum_outlined,
       'quiz' => Icons.quiz_outlined,
+      'book' => Icons.menu_book_outlined,
+      'label' => Icons.notes_outlined,
+      'page' => Icons.article_outlined,
       _ => Icons.extension_outlined,
     };
 
@@ -111,5 +114,13 @@ String typeLabel(String type) => switch (type) {
       'forum' => 'Fórum',
       'quiz' => 'Questionário',
       'page' => 'Página',
+      'book' => 'Livro',
+      'label' => 'Nota',
+      'feedback' => 'Pesquisa',
+      'questionnaire' => 'Enquete',
+      'choice' => 'Escolha',
+      'glossary' => 'Glossário',
+      'wiki' => 'Wiki',
+      'lesson' => 'Lição',
       _ => type,
     };
