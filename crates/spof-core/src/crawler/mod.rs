@@ -1,3 +1,4 @@
+pub mod activity_page_parser;
 pub mod ajax;
 pub mod assignment_parser;
 pub mod book_parser;
