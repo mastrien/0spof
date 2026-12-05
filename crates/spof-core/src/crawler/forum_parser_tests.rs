@@ -122,3 +122,23 @@ fn test_parse_forum_discussion_posts_and_attachments() {
     assert!(rendered.contains("Prova 1 adiada"));
     assert!(rendered.contains("novo_cronograma.pdf"));
 }
+
+#[test]
+fn row_signature_ignores_sesskey_in_links() {
+    let row = |key: &str| {
+        parse_forum_discussions(&one_row(&format!(
+            r#"<a href="https://moodle.test/mod/forum/subscribe.php?id=5&sesskey={key}&d=101#x">Assinar</a>"#
+        )))
+    };
+    assert_eq!(row("AAA")[0].signature, row("BBB")[0].signature);
+    let sig = row("AAA")[0].signature.clone().unwrap();
+    assert!(sig.contains("subscribe.php?id=5&d=101#x"), "{sig}");
+}
+
+#[test]
+fn strip_sesskey_keeps_other_params_and_fragment() {
+    assert_eq!(strip_sesskey("a.php?sesskey=x"), "a.php");
+    assert_eq!(strip_sesskey("a.php?d=1&SESSKEY=x#p2"), "a.php?d=1#p2");
+    assert_eq!(strip_sesskey("a.php?d=1#p2"), "a.php?d=1#p2");
+    assert_eq!(strip_sesskey("a.php"), "a.php");
+}
