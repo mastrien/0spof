@@ -148,6 +148,16 @@ pub fn sync_moodle() -> Res<String> {
     json(&runtime().block_on(api::sync_moodle(db()?, s, CACHE_DIR.get().cloned()))?)
 }
 
+/// Sincronização completa: recheca tarefas entregues e encerradas e todos os tópicos de fórum.
+pub fn sync_moodle_full() -> Res<String> {
+    let s = session().ok_or("Nenhuma sessão configurada. Faça login no Moodle.")?;
+    json(&runtime().block_on(api::sync_moodle_full(
+        db()?,
+        s,
+        CACHE_DIR.get().cloned(),
+    ))?)
+}
+
 pub fn download_activity_media(activity_id: i64, allow_video: bool) -> Res<String> {
     let s = session().ok_or("Sessão Moodle não configurada para download.")?;
     runtime().block_on(api::download_activity_media(

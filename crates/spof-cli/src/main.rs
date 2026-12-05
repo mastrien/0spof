@@ -40,6 +40,10 @@ pub enum Commands {
         /// Valor do cookie de sessão MoodleSession
         #[arg(short, long)]
         cookie: Option<String>,
+
+        /// Sincronização completa: recheca tarefas entregues e encerradas e todos os tópicos de fórum
+        #[arg(long)]
+        full: bool,
     },
 
     /// Registra localmente um arquivo para uma tarefa (hash SHA-256 e token RFC 3161 opcional); não envia ao Moodle
@@ -120,7 +124,7 @@ pub async fn run_command(db: &Database, cmd: &Commands) -> Result<String, String
             Ok(output)
         }
 
-        Commands::Sync { url, cookie } => {
+        Commands::Sync { url, cookie, full } => {
             let (target_url, target_cookie) = match (url, cookie) {
                 (Some(u), Some(c)) => (u.clone(), c.clone()),
                 _ => {
@@ -135,7 +139,10 @@ pub async fn run_command(db: &Database, cmd: &Commands) -> Result<String, String
                 .map_err(|e| e.to_string())?
                 .with_session(session);
 
-            let options = spof_core::api::sync_options(db)?;
+            let options = spof_core::SyncOptions {
+                full: *full,
+                ..spof_core::api::sync_options(db)?
+            };
             let crawler = CourseCrawler::new(db.clone(), client).with_options(options);
             let summary = crawler.sync_all().await.map_err(|e| e.to_string())?;
 
@@ -247,6 +254,7 @@ mod tests {
         let cmd = Commands::Sync {
             url: None,
             cookie: None,
+            full: false,
         };
         let res = run_command(&db, &cmd).await;
         assert!(res.is_err());

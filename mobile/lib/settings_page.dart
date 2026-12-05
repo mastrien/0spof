@@ -142,6 +142,13 @@ class SettingsPage extends StatelessWidget {
         onTap: authed && !store.syncing ? store.syncMoodle : null,
       ),
       ListRow(
+        key: const Key('row-sync-full'),
+        title: _title(context, 'Sincronização completa'),
+        subtitle: _sub(context, 'Recheca tarefas encerradas e fóruns sem novidade'),
+        trailing: _chevron(context),
+        onTap: authed && !store.syncing ? () => store.syncMoodle(full: true) : null,
+      ),
+      ListRow(
         title: _title(context, 'Pular disciplinas silenciadas'),
         subtitle: _sub(context, 'Não baixa conteúdo das disciplinas silenciadas'),
         trailing: Switch(

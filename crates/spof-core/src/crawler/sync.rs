@@ -50,14 +50,31 @@ pub(crate) fn cache_dir_from_env(
 pub struct SyncOptions {
     /// Não abre as páginas de disciplinas silenciadas (só atualiza nome/resumo vindos do painel).
     pub skip_muted_courses: bool,
+    /// Sincronização completa: recheca tudo, inclusive tarefas entregues e encerradas e
+    /// tópicos de fórum que não mudaram. A padrão (`false`) pula esses.
+    pub full: bool,
 }
 
 impl Default for SyncOptions {
     fn default() -> Self {
         Self {
             skip_muted_courses: true,
+            full: false,
         }
     }
+}
+
+/// Tarefa já entregue e com prazo vencido: na sync padrão não é reaberta (nota e comentários
+/// novos só aparecem na sync completa). Sem prazo conhecido, continua sendo checada.
+pub(crate) fn can_skip_assignment(
+    act: &Activity,
+    now: chrono::DateTime<chrono::Utc>,
+    options: &SyncOptions,
+) -> bool {
+    !options.full
+        && act.activity_type == ActivityType::Assign
+        && act.is_submitted
+        && act.due_date.is_some_and(|due| due < now)
 }
 
 /// Disciplinas cujas páginas a sincronização deve abrir, conforme as opções.
@@ -749,6 +766,9 @@ impl CourseCrawler {
         };
 
         if act.activity_type == ActivityType::Assign {
+            if can_skip_assignment(act, chrono::Utc::now(), &self.options) {
+                return 0;
+            }
             if let Ok(assign_html) = fetch_html(http, session, act_url).await {
                 let attachments = self.apply_assignment_html(act.id, &assign_html);
                 self.inline_stored_activity_description(http, session, act.id)
@@ -763,7 +783,7 @@ impl CourseCrawler {
         if act.activity_type == ActivityType::Forum {
             if let Ok(forum_html) = fetch_html(http, session, act_url).await {
                 let items = self
-                    .read_forum_discussions(http, session, act.id, &forum_html, true)
+                    .read_forum_discussions(http, session, act.id, &forum_html, !self.options.full)
                     .await;
                 let attachments = self.apply_forum_discussions(act.id, &items);
                 self.inline_stored_activity_description(http, session, act.id)

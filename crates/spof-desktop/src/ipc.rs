@@ -5,7 +5,7 @@ use crate::commands::{
     handle_get_session_info, handle_get_submission_proof, handle_get_sync_settings,
     handle_get_system_status, handle_get_upcoming_deadlines, handle_open_target,
     handle_save_session, handle_set_course_muted, handle_set_sync_settings, handle_sync_moodle,
-    AppState,
+    handle_sync_moodle_full, AppState,
 };
 use crate::data_commands::{
     handle_check_for_updates, handle_export_course_package, handle_export_data,
@@ -117,6 +117,13 @@ pub fn get_session_info(state: tauri::State<'_, Arc<AppState>>) -> SessionInfoDt
 #[tauri::command]
 pub async fn sync_moodle(state: tauri::State<'_, Arc<AppState>>) -> Result<SyncSummaryDto, String> {
     handle_sync_moodle(&state).await
+}
+
+#[tauri::command]
+pub async fn sync_moodle_full(
+    state: tauri::State<'_, Arc<AppState>>,
+) -> Result<SyncSummaryDto, String> {
+    handle_sync_moodle_full(&state).await
 }
 
 #[tauri::command]

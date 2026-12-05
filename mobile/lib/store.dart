@@ -356,13 +356,17 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
     await refresh();
   }
 
-  Future<void> syncMoodle() async {
+  /// Chama o Rust; `full` recheca também tarefas entregues e encerradas e fóruns sem novidade.
+  @visibleForTesting
+  Future<String> rustSyncMoodle({required bool full}) => full ? rust.syncMoodleFull() : rust.syncMoodle();
+
+  Future<void> syncMoodle({bool full = false}) async {
     if (syncing) return;
     syncing = true;
     lastError = null;
     notifyListeners();
     try {
-      final s = SyncSummary.parse(await rust.syncMoodle());
+      final s = SyncSummary.parse(await rustSyncMoodle(full: full));
       lastSyncMessage =
           '${s.courses} disciplinas, ${s.activities} atividades, ${s.resources} materiais';
     } catch (e) {
