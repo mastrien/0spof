@@ -9,9 +9,13 @@ pub struct ForumDiscussionSummary {
     pub title: String,
     pub author: Option<String>,
     pub date: Option<String>,
+    /// Assinatura da linha na lista do fórum (texto visível + links, como a âncora do último
+    /// post). Muda quando entra resposta ou edição. `None` quando o tópico veio do fallback
+    /// sem linha (aí não dá para saber se mudou e ele é sempre reaberto).
+    pub signature: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct ForumPost {
     pub subject: String,
     pub author: Option<String>,
@@ -26,6 +30,48 @@ fn collapse_ws(s: &str) -> String {
 
 fn normalize_discussion_url(raw: &str) -> String {
     raw.split('#').next().unwrap_or(raw).trim().to_string()
+}
+
+/// Remove o parâmetro `sesskey` (muda a cada login) de uma URL, mantendo o resto igual.
+fn strip_sesskey(url: &str) -> String {
+    let (before_frag, frag) = match url.split_once('#') {
+        Some((b, f)) => (b, Some(f)),
+        None => (url, None),
+    };
+    let Some((path, query)) = before_frag.split_once('?') else {
+        return url.to_string();
+    };
+    let kept: Vec<&str> = query
+        .split('&')
+        .filter(|kv| {
+            let key = kv.split('=').next().unwrap_or("");
+            !key.eq_ignore_ascii_case("sesskey")
+        })
+        .collect();
+    let mut out = path.to_string();
+    if !kept.is_empty() {
+        out.push('?');
+        out.push_str(&kept.join("&"));
+    }
+    if let Some(f) = frag {
+        out.push('#');
+        out.push_str(f);
+    }
+    out
+}
+
+/// Texto visível da linha + `href`/`datetime` dos elementos, normalizados (sem `sesskey`).
+fn row_signature(row: &scraper::ElementRef) -> String {
+    let mut sig = collapse_ws(&row.text().collect::<Vec<_>>().join(" "));
+    for el in row.descendants().filter_map(scraper::ElementRef::wrap) {
+        for attr in ["href", "datetime"] {
+            if let Some(v) = el.value().attr(attr) {
+                sig.push('|');
+                sig.push_str(&strip_sesskey(v.trim()));
+            }
+        }
+    }
+    sig
 }
 
 /// Extrai tópicos/avisos listados em `/mod/forum/view.php?id=...`.
@@ -72,12 +118,14 @@ pub fn parse_forum_discussions(html: &str) -> Vec<ForumDiscussionSummary> {
             .next()
             .map(|el| collapse_ws(&el.text().collect::<Vec<_>>().join(" ")))
             .filter(|s| !s.is_empty());
+        let signature = Some(row_signature(&row));
 
         out.push(ForumDiscussionSummary {
             url,
             title,
             author,
             date,
+            signature,
         });
     }
 
@@ -100,6 +148,7 @@ pub fn parse_forum_discussions(html: &str) -> Vec<ForumDiscussionSummary> {
                 title,
                 author: None,
                 date: None,
+                signature: None,
             });
         }
     }

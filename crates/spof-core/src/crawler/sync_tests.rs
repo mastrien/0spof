@@ -542,3 +542,122 @@ async fn sync_all_opens_muted_course_when_option_disabled() {
     assert!(fake.hit("/course/view.php?id=1"));
     assert!(fake.hit("/course/view.php?id=2"));
 }
+
+fn forum_list_html(base: &str, rows: &[(i64, &str)]) -> String {
+    let rows: String = rows
+        .iter()
+        .map(|(d, lastpost)| {
+            format!(
+                r#"<tr class="discussion"><th class="topic"><a href="{base}/mod/forum/discuss.php?d={d}">Aviso {d}</a></th><td class="author">Prof</td><td class="lastpost"><a href="{base}/mod/forum/discuss.php?d={d}{lastpost}">2 dez 2026</a></td></tr>"#
+            )
+        })
+        .collect();
+    format!("<html><table>{rows}</table></html>")
+}
+
+fn discussion_html(text: &str) -> String {
+    format!(
+        r#"<article class="forum-post-container"><h3 data-region="post-subject">Aviso</h3><div class="post-content-container"><p>{text}</p></div></article>"#
+    )
+}
+
+/// Painel com a disciplina 1, cuja página tem um fórum (atividade 50) com dois tópicos.
+fn forum_moodle() -> FakeMoodle {
+    let fake = FakeMoodle::start(vec![]);
+    let base = fake.base_url.clone();
+    fake.set_route("/my/courses.php", dashboard_with(&base, &[1]));
+    fake.set_route(
+        "/course/view.php?id=1",
+        format!(
+            r#"<html><li id="section-1" class="section" data-id="10"><span class="sectionname">S1</span><ul><li id="module-50" class="activity forum"><a href="{base}/mod/forum/view.php?id=50"><span class="instancename">Avisos</span></a></li></ul></li></html>"#
+        ),
+    );
+    fake.set_route(
+        "/mod/forum/view.php?id=50",
+        forum_list_html(&base, &[(1, "#p1"), (2, "#p2")]),
+    );
+    fake.set_route("/mod/forum/discuss.php?d=1", discussion_html("primeiro"));
+    fake.set_route("/mod/forum/discuss.php?d=2", discussion_html("segundo"));
+    fake
+}
+
+fn forum_crawler(db: &Database, fake: &FakeMoodle, cache: &std::path::Path) -> CourseCrawler {
+    let session = MoodleSession::new(fake.base_url.clone(), "abc".to_string());
+    let client = MoodleClient::new(fake.base_url.clone())
+        .unwrap()
+        .with_session(session);
+    CourseCrawler::new(db.clone(), client).with_cache_dir(cache.to_path_buf())
+}
+
+#[tokio::test]
+async fn sync_does_not_reopen_unchanged_forum_discussions() {
+    let fake = forum_moodle();
+    let db = Database::open_in_memory().unwrap();
+    let tmp = tempfile::tempdir().unwrap();
+    let crawler = forum_crawler(&db, &fake, tmp.path());
+
+    crawler.sync_all().await.unwrap();
+    assert!(fake.hit("/mod/forum/discuss.php?d=1"));
+    assert!(fake.hit("/mod/forum/discuss.php?d=2"));
+
+    // nada mudou: a lista é relida, os tópicos não
+    fake.clear_hits();
+    crawler.sync_all().await.unwrap();
+    assert!(fake.hit("/mod/forum/view.php?id=50"));
+    assert!(!fake.hit("/mod/forum/discuss.php?d=1"));
+    assert!(!fake.hit("/mod/forum/discuss.php?d=2"));
+    let desc = db.get_activity(50).unwrap().unwrap().description.unwrap();
+    assert!(
+        desc.contains("primeiro") && desc.contains("segundo"),
+        "o aviso continua montado com os posts do cache: {desc}"
+    );
+
+    // resposta nova no tópico 2 (âncora do último post muda): só ele é reaberto
+    let base = fake.base_url.clone();
+    fake.set_route(
+        "/mod/forum/view.php?id=50",
+        forum_list_html(&base, &[(1, "#p1"), (2, "#p9")]),
+    );
+    fake.set_route(
+        "/mod/forum/discuss.php?d=2",
+        discussion_html("segundo editado"),
+    );
+    fake.clear_hits();
+    crawler.sync_all().await.unwrap();
+    assert!(!fake.hit("/mod/forum/discuss.php?d=1"));
+    assert!(fake.hit("/mod/forum/discuss.php?d=2"));
+    let desc = db.get_activity(50).unwrap().unwrap().description.unwrap();
+    assert!(desc.contains("segundo editado"), "{desc}");
+}
+
+#[tokio::test]
+async fn failed_discussion_is_reopened_next_sync() {
+    let fake = forum_moodle();
+    fake.set_route("/mod/forum/discuss.php?d=2", String::new());
+    let db = Database::open_in_memory().unwrap();
+    let tmp = tempfile::tempdir().unwrap();
+    let crawler = forum_crawler(&db, &fake, tmp.path());
+
+    // tópico 2 veio vazio (nenhum post lido): não pode ficar no cache
+    crawler.sync_all().await.unwrap();
+    fake.set_route("/mod/forum/discuss.php?d=2", discussion_html("segundo"));
+    fake.clear_hits();
+    crawler.sync_all().await.unwrap();
+    assert!(!fake.hit("/mod/forum/discuss.php?d=1"));
+    assert!(fake.hit("/mod/forum/discuss.php?d=2"));
+}
+
+#[tokio::test]
+async fn manual_forum_download_always_reopens_discussions() {
+    let fake = forum_moodle();
+    let db = Database::open_in_memory().unwrap();
+    let tmp = tempfile::tempdir().unwrap();
+    let crawler = forum_crawler(&db, &fake, tmp.path());
+    crawler.sync_all().await.unwrap();
+
+    fake.clear_hits();
+    // sem anexos o download manual devolve erro, mas os tópicos precisam ter sido reabertos
+    let _ = crawler.download_activity(50, false).await;
+    assert!(fake.hit("/mod/forum/discuss.php?d=1"));
+    assert!(fake.hit("/mod/forum/discuss.php?d=2"));
+}

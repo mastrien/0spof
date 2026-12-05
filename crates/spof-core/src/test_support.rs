@@ -5,6 +5,7 @@
 pub(crate) struct FakeMoodle {
     pub base_url: String,
     pub hits: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
+    routes: std::sync::Arc<std::sync::Mutex<Vec<(String, String)>>>,
 }
 
 impl FakeMoodle {
@@ -14,6 +15,8 @@ impl FakeMoodle {
         let base_url = format!("http://{}", listener.local_addr().unwrap());
         let hits = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
         let hits_srv = hits.clone();
+        let routes = std::sync::Arc::new(std::sync::Mutex::new(routes));
+        let routes_srv = routes.clone();
         std::thread::spawn(move || {
             for stream in listener.incoming() {
                 let Ok(mut stream) = stream else { break };
@@ -34,7 +37,9 @@ impl FakeMoodle {
                     .unwrap_or("/")
                     .to_string();
                 hits_srv.lock().unwrap().push(path.clone());
-                let body = routes
+                let body = routes_srv
+                    .lock()
+                    .unwrap()
                     .iter()
                     .find(|(route, _)| path == *route)
                     .map(|(_, body)| body.clone());
@@ -49,7 +54,22 @@ impl FakeMoodle {
                 );
             }
         });
-        Self { base_url, hits }
+        Self {
+            base_url,
+            hits,
+            routes,
+        }
+    }
+
+    /// Cria ou troca a resposta de um caminho (para simular o Moodle mudando entre syncs).
+    pub fn set_route(&self, path: &str, body: String) {
+        let mut routes = self.routes.lock().unwrap();
+        routes.retain(|(p, _)| p != path);
+        routes.push((path.to_string(), body));
+    }
+
+    pub fn clear_hits(&self) {
+        self.hits.lock().unwrap().clear();
     }
 
     pub fn hit(&self, path: &str) -> bool {

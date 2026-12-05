@@ -3,6 +3,7 @@ pub mod ajax;
 pub mod assignment_parser;
 pub mod book_parser;
 pub mod folder_parser;
+pub mod forum_cache;
 pub mod forum_parser;
 pub mod inline_images;
 pub mod parser;
