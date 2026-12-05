@@ -258,3 +258,35 @@ fn test_extract_workaround_url() {
     "#;
     assert_eq!(extract_workaround_url(html_with_generic_moodle), None);
 }
+
+/// Regressão #327: resposta de erro (404/500 em HTML) não pode virar "arquivo baixado".
+#[tokio::test]
+async fn download_activity_resource_rejects_http_error_pages() {
+    use crate::test_support::FakeMoodle;
+    let fake = FakeMoodle::start(vec![]);
+    fake.set_route_status(
+        "/pluginfile.php/9/erro500.pdf",
+        500,
+        "<html><body>Erro interno</body></html>".to_string(),
+    );
+    let session = MoodleSession::new(fake.base_url.clone(), "abc".to_string());
+    let http = reqwest::Client::new();
+    let tmp = tempfile::tempdir().unwrap();
+
+    for path in [
+        "/pluginfile.php/9/sumiu.pdf",
+        "/pluginfile.php/9/erro500.pdf",
+    ] {
+        let url = format!("{}{path}", fake.base_url);
+        let res =
+            download_activity_resource(&http, &session, 9, "Apostila", &url, tmp.path(), false)
+                .await;
+        let err = res.expect_err(&format!("{path} deveria falhar"));
+        assert!(err.to_string().contains("HTTP"), "{path}: {err}");
+    }
+    assert_eq!(
+        std::fs::read_dir(tmp.path()).unwrap().count(),
+        0,
+        "nenhum arquivo pode ter sido gravado"
+    );
+}
