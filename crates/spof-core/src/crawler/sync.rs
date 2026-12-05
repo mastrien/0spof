@@ -1,5 +1,6 @@
 use crate::auth::{session::parser::extract_sesskey, MoodleClient, MoodleSession};
 use crate::crawler::ajax::{fetch_ajax_courses, is_session_rejected};
+use crate::crawler::forum_cache::ForumCache;
 use crate::crawler::{
     activity_page_parser, assignment_parser, book_parser, folder_parser, forum_parser,
     inline_images, parser, resource, AttachmentLink,
@@ -184,7 +185,9 @@ impl CourseCrawler {
             }
             ActivityType::Forum => {
                 let html = fetch_html(&http, session, url).await?;
-                let items = fetch_forum_items(&http, session, &html).await;
+                let items = self
+                    .read_forum_discussions(&http, session, activity.id, &html, false)
+                    .await;
                 let list = self.apply_forum_discussions(activity.id, &items);
                 if list.is_empty() {
                     return Err(SpofError::Validation(
@@ -386,6 +389,30 @@ impl CourseCrawler {
             let _ = self.db.update_activity_description(activity_id, &html);
         }
         forum_parser::collect_forum_attachments(items)
+    }
+
+    /// Lê os tópicos do fórum. Com `reuse_unchanged`, tópicos cuja linha na lista não mudou
+    /// desde a última leitura usam os posts do cache em vez de abrir a página da discussão.
+    /// Em qualquer caso o cache é regravado com o que foi lido agora.
+    async fn read_forum_discussions(
+        &self,
+        http: &reqwest::Client,
+        session: &MoodleSession,
+        activity_id: i64,
+        forum_html: &str,
+        reuse_unchanged: bool,
+    ) -> Vec<(
+        forum_parser::ForumDiscussionSummary,
+        Vec<forum_parser::ForumPost>,
+    )> {
+        let cache = if reuse_unchanged {
+            ForumCache::load(&self.db, activity_id)
+        } else {
+            ForumCache::default()
+        };
+        let items = fetch_forum_items(http, session, forum_html, &cache).await;
+        let _ = ForumCache::from_items(&items).save(&self.db, activity_id);
+        items
     }
 
     pub(crate) fn apply_folder_html(
@@ -735,7 +762,9 @@ impl CourseCrawler {
 
         if act.activity_type == ActivityType::Forum {
             if let Ok(forum_html) = fetch_html(http, session, act_url).await {
-                let items = fetch_forum_items(http, session, &forum_html).await;
+                let items = self
+                    .read_forum_discussions(http, session, act.id, &forum_html, true)
+                    .await;
                 let attachments = self.apply_forum_discussions(act.id, &items);
                 self.inline_stored_activity_description(http, session, act.id)
                     .await;
@@ -991,6 +1020,7 @@ async fn fetch_forum_items(
     http: &reqwest::Client,
     session: &MoodleSession,
     forum_html: &str,
+    cache: &ForumCache,
 ) -> Vec<(
     forum_parser::ForumDiscussionSummary,
     Vec<forum_parser::ForumPost>,
@@ -998,6 +1028,11 @@ async fn fetch_forum_items(
     let discussions = forum_parser::parse_forum_discussions(forum_html);
     let mut items = Vec::with_capacity(discussions.len().min(MAX_FORUM_DISCUSSIONS));
     for disc in discussions.into_iter().take(MAX_FORUM_DISCUSSIONS) {
+        if let Some(posts) = cache.reusable_posts(&disc) {
+            let posts = posts.to_vec();
+            items.push((disc, posts));
+            continue;
+        }
         let posts = match fetch_html(http, session, &disc.url).await {
             Ok(disc_html) => forum_parser::parse_forum_discussion_posts(&disc_html),
             Err(_) => Vec::new(),

@@ -191,6 +191,7 @@ impl Database {
             DELETE FROM courses;
             DELETE FROM outbox_items;
             DELETE FROM app_meta WHERE key = 'last_sync_report';
+            DELETE FROM app_meta WHERE key LIKE 'forum_cache:%';
             PRAGMA foreign_keys = ON;
             VACUUM;
             "#,
