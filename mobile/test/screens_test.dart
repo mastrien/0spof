@@ -251,6 +251,21 @@ void main() {
       expect(store.lastError, contains('disco cheio'));
     });
 
+    test('alternar a preferência não apaga erro de sincronização, só o dela', () async {
+      final store = FakeStore()..lastError = 'Falha na sincronização: timeout';
+      await store.setSkipMutedOnSync(false);
+      expect(store.lastError, 'Falha na sincronização: timeout');
+
+      store.skipMutedSaveError = Exception('disco cheio');
+      await store.setSkipMutedOnSync(true);
+      expect(store.lastError, contains('disco cheio'));
+
+      store.skipMutedSaveError = null;
+      await store.setSkipMutedOnSync(true);
+      expect(store.lastError, isNull, reason: 'gravou: o erro da própria preferência some');
+      expect(store.skipMutedOnSync, isTrue);
+    });
+
     testWidgets('casca tem 4 destinos e selo com a fila', (tester) async {
       final store = FakeStore()..outbox = [outboxItem(1, 'pending'), outboxItem(2, 'delivered')];
       await tester.pumpWidget(app(HomeShell(store: store), b: Brightness.dark));

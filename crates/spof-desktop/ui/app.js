@@ -2772,6 +2772,8 @@ if (checkSkipMutedSync) {
       checkSkipMutedSync.checked = !!prefs.skip_muted_courses;
     } catch (err) {
       console.error("sync settings:", err);
+      const box = document.getElementById("sync-prefs-result");
+      if (box) box.innerText = "Não foi possível ler a preferência salva: " + err;
     }
   })();
   checkSkipMutedSync.addEventListener("change", async () => {

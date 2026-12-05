@@ -336,14 +336,17 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
     notifyListeners();
   }
 
+  static const _prefSaveErrorPrefix = 'Erro ao salvar a preferência: ';
+
   /// Grava a preferência; se falhar, mantém o valor anterior e mostra o erro.
+  /// Só limpa o erro que ela mesma criou (um erro de sync anterior continua visível).
   Future<void> setSkipMutedOnSync(bool enabled) async {
     try {
       await rustSetSkipMutedOnSync(enabled);
       skipMutedOnSync = enabled;
-      lastError = null;
+      if (lastError?.startsWith(_prefSaveErrorPrefix) ?? false) lastError = null;
     } catch (e) {
-      lastError = 'Erro ao salvar a preferência: $e';
+      lastError = '$_prefSaveErrorPrefix$e';
     }
     notifyListeners();
   }
