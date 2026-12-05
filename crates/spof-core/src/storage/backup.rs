@@ -192,6 +192,7 @@ impl Database {
             DELETE FROM outbox_items;
             DELETE FROM app_meta WHERE key = 'last_sync_report';
             DELETE FROM app_meta WHERE key LIKE 'forum_cache:%';
+            DELETE FROM app_meta WHERE key LIKE 'assign_closed_checked:%';
             PRAGMA foreign_keys = ON;
             VACUUM;
             "#,

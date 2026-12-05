@@ -684,7 +684,7 @@ fn assign(is_submitted: bool, due_date: Option<chrono::DateTime<chrono::Utc>>) -
 }
 
 #[test]
-fn can_skip_assignment_only_submitted_and_closed_in_standard_sync() {
+fn can_skip_assignment_only_submitted_closed_and_checked_here_in_standard_sync() {
     let now = chrono::Utc::now();
     let past = Some(now - chrono::Duration::days(1));
     let future = Some(now + chrono::Duration::days(1));
@@ -694,26 +694,38 @@ fn can_skip_assignment_only_submitted_and_closed_in_standard_sync() {
         ..SyncOptions::default()
     };
 
-    assert!(can_skip_assignment(&assign(true, past), now, &std_opts));
+    assert!(can_skip_assignment(
+        &assign(true, past),
+        now,
+        &std_opts,
+        true
+    ));
     assert!(
-        !can_skip_assignment(&assign(true, past), now, &full),
+        !can_skip_assignment(&assign(true, past), now, &std_opts, false),
+        "nunca aberta neste aparelho (pareamento/backup)"
+    );
+    assert!(
+        !can_skip_assignment(&assign(true, past), now, &full, true),
         "completa recheca"
     );
     assert!(
-        !can_skip_assignment(&assign(false, past), now, &std_opts),
+        !can_skip_assignment(&assign(false, past), now, &std_opts, true),
         "não entregue"
     );
     assert!(
-        !can_skip_assignment(&assign(true, future), now, &std_opts),
+        !can_skip_assignment(&assign(true, future), now, &std_opts, true),
         "ainda aberta"
     );
     assert!(
-        !can_skip_assignment(&assign(true, None), now, &std_opts),
+        !can_skip_assignment(&assign(true, None), now, &std_opts, true),
         "sem prazo"
     );
     let mut forum = assign(true, past);
     forum.activity_type = ActivityType::Forum;
-    assert!(!can_skip_assignment(&forum, now, &std_opts), "só tarefas");
+    assert!(
+        !can_skip_assignment(&forum, now, &std_opts, true),
+        "só tarefas"
+    );
 }
 
 /// Disciplina 1 com a tarefa 60 (entregue, prazo em 2020) e a tarefa 61 (não entregue, 2020).
@@ -798,4 +810,102 @@ async fn full_sync_reopens_unchanged_forum_discussions() {
         .unwrap();
     assert!(fake.hit("/mod/forum/discuss.php?d=1"));
     assert!(fake.hit("/mod/forum/discuss.php?d=2"));
+}
+
+const ENUNCIADO: &str = "/pluginfile.php/1/mod_assign/introattachment/0/enunciado.pdf";
+
+/// Tarefa 60 entregue e encerrada, com um PDF de enunciado servido em `host`.
+fn assign_with_attachment(fake: &FakeMoodle, host: &str) {
+    fake.set_route(
+        "/mod/assign/view.php?id=60",
+        format!(
+            r#"<html><h2>T</h2><table class="generaltable"><tr><th>Status de envio</th><td>Submetido para avaliação</td></tr><tr><th>Data de entrega</th><td>quarta, 12 nov. 2020, 23:59</td></tr></table><div id="intro"><a href="{host}{ENUNCIADO}">enunciado.pdf</a></div></html>"#
+        ),
+    );
+}
+
+#[tokio::test]
+async fn paired_device_downloads_closed_assignment_once_then_skips() {
+    let fake = assign_moodle();
+    let base = fake.base_url.clone();
+    assign_with_attachment(&fake, &base);
+    fake.set_route(ENUNCIADO, "%PDF-1.4 x".into());
+
+    // o PC já sabe que a tarefa foi entregue e encerrou; o celular recebe isso pelo pareamento
+    let pc = Database::open_in_memory().unwrap();
+    pc.upsert_course(&course(1, false)).unwrap();
+    pc.upsert_section(&crate::models::Section {
+        id: 10,
+        course_id: 1,
+        name: "S1".into(),
+        summary: None,
+        activities: vec![],
+    })
+    .unwrap();
+    let mut a = assign(true, Some(chrono::Utc::now() - chrono::Duration::days(400)));
+    a.url = Some(format!("{base}/mod/assign/view.php?id=60"));
+    pc.upsert_activity(&a).unwrap();
+    let phone = Database::open_in_memory().unwrap();
+    phone
+        .apply_snapshot(&pc.sync_snapshot("PC").unwrap())
+        .unwrap();
+
+    let tmp = tempfile::tempdir().unwrap();
+    let crawler = forum_crawler(&phone, &fake, tmp.path());
+    crawler.sync_all().await.unwrap();
+    assert!(
+        fake.hit("/mod/assign/view.php?id=60"),
+        "1ª vez neste aparelho abre"
+    );
+    assert_eq!(
+        phone.get_activity_files(60).unwrap().len(),
+        1,
+        "e baixa o anexo"
+    );
+
+    fake.clear_hits();
+    crawler.sync_all().await.unwrap();
+    assert!(
+        !fake.hit("/mod/assign/view.php?id=60"),
+        "depois disso, pula"
+    );
+}
+
+#[tokio::test]
+async fn failed_attachment_download_keeps_closed_assignment_in_standard_sync() {
+    let fake = assign_moodle();
+    // na 1ª sync o servidor do PDF recusa a conexão (porta fechada): o download falha
+    let dead = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let dead_host = format!("http://{}", dead.local_addr().unwrap());
+    drop(dead);
+    assign_with_attachment(&fake, &dead_host);
+    let db = Database::open_in_memory().unwrap();
+    let tmp = tempfile::tempdir().unwrap();
+    let crawler = forum_crawler(&db, &fake, tmp.path());
+    crawler.sync_all().await.unwrap();
+    assert!(db.get_activity_files(60).unwrap().is_empty());
+
+    // o PDF volta ao ar
+    let base = fake.base_url.clone();
+    assign_with_attachment(&fake, &base);
+    fake.set_route(ENUNCIADO, "%PDF-1.4 x".into());
+    fake.clear_hits();
+    crawler.sync_all().await.unwrap();
+    assert!(
+        fake.hit("/mod/assign/view.php?id=60"),
+        "anexo falhou: reabre"
+    );
+    assert_eq!(db.get_activity_files(60).unwrap().len(), 1);
+
+    fake.clear_hits();
+    crawler.sync_all().await.unwrap();
+    assert!(!fake.hit("/mod/assign/view.php?id=60"));
+}
+
+#[test]
+fn wipe_all_data_forgets_assignment_marks() {
+    let db = Database::open_in_memory().unwrap();
+    db.meta_set(&assign_checked_key(60), "1").unwrap();
+    db.wipe_all_data().unwrap();
+    assert!(db.meta_get(&assign_checked_key(60)).unwrap().is_none());
 }
