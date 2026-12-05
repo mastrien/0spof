@@ -135,7 +135,8 @@ pub async fn run_command(db: &Database, cmd: &Commands) -> Result<String, String
                 .map_err(|e| e.to_string())?
                 .with_session(session);
 
-            let crawler = CourseCrawler::new(db.clone(), client);
+            let options = spof_core::api::sync_options(db)?;
+            let crawler = CourseCrawler::new(db.clone(), client).with_options(options);
             let summary = crawler.sync_all().await.map_err(|e| e.to_string())?;
 
             Ok(format!(

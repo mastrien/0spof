@@ -1,4 +1,5 @@
 use super::*;
+use crate::test_support::{dashboard_with, FakeMoodle};
 
 #[test]
 fn test_sync_from_html_flow() {
@@ -431,4 +432,113 @@ fn test_apply_interactive_module_html_saves_quiz_due_date_description_and_html()
         .unwrap()
         .contains("Leia o enunciado com calma."));
     assert_eq!(updated.content_mime.as_deref(), Some("text/html"));
+}
+
+fn course(id: i64, is_muted: bool) -> Course {
+    Course {
+        id,
+        fullname: format!("Disciplina {id}"),
+        shortname: format!("D{id}"),
+        summary: None,
+        last_synced_at: None,
+        is_muted,
+    }
+}
+
+#[test]
+fn sync_options_default_skips_muted_courses() {
+    assert!(SyncOptions::default().skip_muted_courses);
+}
+
+#[test]
+fn courses_to_crawl_skips_muted_only_when_enabled() {
+    let all = vec![course(1, false), course(2, true), course(3, false)];
+
+    let skipping = courses_to_crawl(
+        all.clone(),
+        &SyncOptions {
+            skip_muted_courses: true,
+        },
+    );
+    let ids: Vec<i64> = skipping.iter().map(|c| c.id).collect();
+    assert_eq!(ids, vec![1, 3]);
+
+    let everything = courses_to_crawl(
+        all,
+        &SyncOptions {
+            skip_muted_courses: false,
+        },
+    );
+    let ids: Vec<i64> = everything.iter().map(|c| c.id).collect();
+    assert_eq!(ids, vec![1, 2, 3]);
+}
+
+#[test]
+fn crawler_with_options_keeps_the_given_options() {
+    let db = Database::open_in_memory().unwrap();
+    let client = MoodleClient::new("https://moodle.if.edu.br".to_string()).unwrap();
+    let opts = SyncOptions {
+        skip_muted_courses: false,
+    };
+    let crawler = CourseCrawler::new(db, client).with_options(opts);
+    assert_eq!(crawler.options, opts);
+}
+
+async fn run_sync_with_muted_course(skip_muted_courses: bool) -> FakeMoodle {
+    // o parser do painel só lê o id da URL; o host dos links não importa
+    let fake = FakeMoodle::start(vec![
+        (
+            "/my/courses.php".to_string(),
+            dashboard_with("https://moodle.invalid", &[1, 2]),
+        ),
+        (
+            "/course/view.php?id=1".to_string(),
+            "<html></html>".to_string(),
+        ),
+        (
+            "/course/view.php?id=2".to_string(),
+            "<html></html>".to_string(),
+        ),
+    ]);
+
+    let db = Database::open_in_memory().unwrap();
+    db.upsert_course(&course(2, false)).unwrap();
+    db.set_course_muted(2, true).unwrap();
+
+    let session = MoodleSession::new(fake.base_url.clone(), "abc".to_string());
+    let client = MoodleClient::new(fake.base_url.clone())
+        .unwrap()
+        .with_session(session);
+    let tmp = tempfile::tempdir().unwrap();
+    let crawler = CourseCrawler::new(db.clone(), client)
+        .with_cache_dir(tmp.path().to_path_buf())
+        .with_options(SyncOptions { skip_muted_courses });
+    let summary = crawler.sync_all().await.unwrap();
+    assert_eq!(
+        summary.courses_synced, 2,
+        "o painel continua atualizando as duas"
+    );
+    assert!(
+        db.get_course(2).unwrap().unwrap().is_muted,
+        "sync não desfaz o silêncio"
+    );
+    fake
+}
+
+#[tokio::test]
+async fn sync_all_does_not_open_muted_course_when_skipping() {
+    let fake = run_sync_with_muted_course(true).await;
+    assert!(fake.hit("/course/view.php?id=1"));
+    assert!(
+        !fake.hit("/course/view.php?id=2"),
+        "disciplina silenciada não deve ser aberta: {:?}",
+        fake.hits.lock().unwrap()
+    );
+}
+
+#[tokio::test]
+async fn sync_all_opens_muted_course_when_option_disabled() {
+    let fake = run_sync_with_muted_course(false).await;
+    assert!(fake.hit("/course/view.php?id=1"));
+    assert!(fake.hit("/course/view.php?id=2"));
 }

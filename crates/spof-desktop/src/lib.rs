@@ -84,6 +84,8 @@ pub fn run() {
             ipc::get_session_info,
             ipc::check_moodle_connection,
             ipc::sync_moodle,
+            ipc::get_sync_settings,
+            ipc::set_sync_settings,
             ipc::download_activity_media,
             ipc::open_target,
             ipc::read_offline_page,

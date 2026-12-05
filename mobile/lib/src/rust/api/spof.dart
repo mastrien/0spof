@@ -33,6 +33,15 @@ Future<void> setCourseMuted({
   isMuted: isMuted,
 );
 
+/// Pular disciplinas silenciadas na sincronização com o Moodle (padrão: sim).
+Future<bool> skipMutedCoursesOnSync() =>
+    RustLib.instance.api.crateApiSpofSkipMutedCoursesOnSync();
+
+Future<void> setSkipMutedCoursesOnSync({required bool enabled}) => RustLib
+    .instance
+    .api
+    .crateApiSpofSetSkipMutedCoursesOnSync(enabled: enabled);
+
 Future<String> outboxItems() => RustLib.instance.api.crateApiSpofOutboxItems();
 
 Future<String> submissionProof({required PlatformInt64 outboxId}) =>

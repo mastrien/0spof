@@ -29,6 +29,8 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
   SessionInfo session = SessionInfo.fromJson({'is_authenticated': false, 'base_url': null});
   String version = '';
   bool syncing = false;
+  /// Pular disciplinas silenciadas na sincronização com o Moodle (gravado no banco local).
+  bool skipMutedOnSync = true;
   String? lastError;
   String? lastSyncMessage;
   Peer? peer;
@@ -59,6 +61,7 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
     } catch (_) {}
     await _restoreSession();
     await restoreLastSync();
+    await loadSyncSettings();
     await refresh();
     WidgetsBinding.instance.addObserver(this);
     _timer = Timer.periodic(const Duration(minutes: 1), (_) => syncPc(silent: true));
@@ -317,6 +320,33 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
 
   Future<List<Section>> courseDetails(int id) async =>
       Section.parseList(await rust.courseDetails(courseId: id));
+
+  @visibleForTesting
+  Future<bool> rustSkipMutedOnSync() => rust.skipMutedCoursesOnSync();
+
+  @visibleForTesting
+  Future<void> rustSetSkipMutedOnSync(bool enabled) => rust.setSkipMutedCoursesOnSync(enabled: enabled);
+
+  Future<void> loadSyncSettings() async {
+    try {
+      skipMutedOnSync = await rustSkipMutedOnSync();
+    } catch (_) {
+      // fica o padrão (pular); a falha de leitura não deve travar a abertura do app
+    }
+    notifyListeners();
+  }
+
+  /// Grava a preferência; se falhar, mantém o valor anterior e mostra o erro.
+  Future<void> setSkipMutedOnSync(bool enabled) async {
+    try {
+      await rustSetSkipMutedOnSync(enabled);
+      skipMutedOnSync = enabled;
+      lastError = null;
+    } catch (e) {
+      lastError = 'Erro ao salvar a preferência: $e';
+    }
+    notifyListeners();
+  }
 
   Future<void> setMuted(int courseId, bool muted) async {
     await rust.setCourseMuted(courseId: courseId, isMuted: muted);

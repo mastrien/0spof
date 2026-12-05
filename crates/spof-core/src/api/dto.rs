@@ -9,6 +9,13 @@ pub struct SystemStatusDto {
     pub outbox_count: usize,
 }
 
+/// Preferências locais da sincronização com o Moodle (não vão no backup nem no pareamento).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct SyncSettingsDto {
+    /// Pular as páginas das disciplinas silenciadas durante a sincronização.
+    pub skip_muted_courses: bool,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct CourseDto {
     pub id: i64,
