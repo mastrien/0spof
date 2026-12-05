@@ -141,6 +141,16 @@ class SettingsPage extends StatelessWidget {
             : Icon(Icons.sync, color: authed ? p.muted : p.divider),
         onTap: authed && !store.syncing ? store.syncMoodle : null,
       ),
+      ListRow(
+        title: _title(context, 'Pular disciplinas silenciadas'),
+        subtitle: _sub(context, 'Não baixa conteúdo das disciplinas silenciadas'),
+        trailing: Switch(
+          key: const Key('switch-skip-muted-sync'),
+          value: store.skipMutedOnSync,
+          onChanged: (v) => store.setSkipMutedOnSync(v),
+        ),
+        onTap: () => store.setSkipMutedOnSync(!store.skipMutedOnSync),
+      ),
     ], margin: const EdgeInsets.symmetric(horizontal: 16)));
 
     children.add(const GroupLabel('Dados neste aparelho', padding: EdgeInsets.fromLTRB(20, 18, 20, 8)));

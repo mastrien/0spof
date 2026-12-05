@@ -11,6 +11,9 @@ pub mod storage;
 pub mod sync;
 pub mod update;
 
+#[cfg(test)]
+pub(crate) mod test_support;
+
 pub use auth::{MoodleClient, MoodleSession};
 pub use crawler::{AssignmentDetails, CourseCrawler, SyncSummary};
 pub use crypto::*;

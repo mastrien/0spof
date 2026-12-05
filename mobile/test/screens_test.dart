@@ -223,6 +223,49 @@ void main() {
       });
     }
 
+    testWidgets('Ajustes: interruptor pula disciplinas silenciadas e grava a preferência', (tester) async {
+      final store = FakeStore()..storedSkipMuted = false;
+      await store.loadSyncSettings();
+      tester.view.physicalSize = const Size(800, 3000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      // como em `screens.dart`, a página é reconstruída quando o store notifica
+      await tester.pumpWidget(app(Scaffold(
+        body: ListenableBuilder(listenable: store, builder: (_, _) => SettingsPage(store: store)),
+      )));
+      await tester.pumpAndSettle();
+      final sw = find.byKey(const Key('switch-skip-muted-sync'));
+      expect(find.text('Pular disciplinas silenciadas'), findsOneWidget);
+      expect(tester.widget<Switch>(sw).value, isFalse, reason: 'reflete o valor gravado no banco');
+
+      await tester.tap(sw);
+      await tester.pumpAndSettle();
+      expect(store.storedSkipMuted, isTrue);
+      expect(tester.widget<Switch>(sw).value, isTrue);
+
+      store.skipMutedSaveError = Exception('disco cheio');
+      await tester.tap(sw);
+      await tester.pumpAndSettle();
+      expect(store.storedSkipMuted, isTrue, reason: 'falha ao gravar não muda a preferência');
+      expect(tester.widget<Switch>(sw).value, isTrue);
+      expect(store.lastError, contains('disco cheio'));
+    });
+
+    test('alternar a preferência não apaga erro de sincronização, só o dela', () async {
+      final store = FakeStore()..lastError = 'Falha na sincronização: timeout';
+      await store.setSkipMutedOnSync(false);
+      expect(store.lastError, 'Falha na sincronização: timeout');
+
+      store.skipMutedSaveError = Exception('disco cheio');
+      await store.setSkipMutedOnSync(true);
+      expect(store.lastError, contains('disco cheio'));
+
+      store.skipMutedSaveError = null;
+      await store.setSkipMutedOnSync(true);
+      expect(store.lastError, isNull, reason: 'gravou: o erro da própria preferência some');
+      expect(store.skipMutedOnSync, isTrue);
+    });
+
     testWidgets('casca tem 4 destinos e selo com a fila', (tester) async {
       final store = FakeStore()..outbox = [outboxItem(1, 'pending'), outboxItem(2, 'delivered')];
       await tester.pumpWidget(app(HomeShell(store: store), b: Brightness.dark));

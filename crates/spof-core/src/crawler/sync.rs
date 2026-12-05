@@ -5,7 +5,7 @@ use crate::crawler::{
     inline_images, parser, resource, AttachmentLink,
 };
 use crate::error::{Result, SpofError};
-use crate::models::{Activity, ActivityFile, ActivityType};
+use crate::models::{Activity, ActivityFile, ActivityType, Course};
 use crate::storage::Database;
 use reqwest::header::COOKIE;
 use serde::{Deserialize, Serialize};
@@ -44,11 +44,35 @@ pub(crate) fn cache_dir_from_env(
     }
 }
 
+/// Preferências que mudam o que a sincronização visita.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SyncOptions {
+    /// Não abre as páginas de disciplinas silenciadas (só atualiza nome/resumo vindos do painel).
+    pub skip_muted_courses: bool,
+}
+
+impl Default for SyncOptions {
+    fn default() -> Self {
+        Self {
+            skip_muted_courses: true,
+        }
+    }
+}
+
+/// Disciplinas cujas páginas a sincronização deve abrir, conforme as opções.
+pub(crate) fn courses_to_crawl(courses: Vec<Course>, options: &SyncOptions) -> Vec<Course> {
+    courses
+        .into_iter()
+        .filter(|c| !(options.skip_muted_courses && c.is_muted))
+        .collect()
+}
+
 /// Orquestrador de raspagem e sincronização offline de cursos, atividades e recursos.
 pub struct CourseCrawler {
     db: Database,
     client: MoodleClient,
     cache_dir: PathBuf,
+    options: SyncOptions,
 }
 
 impl CourseCrawler {
@@ -57,7 +81,13 @@ impl CourseCrawler {
             db,
             client,
             cache_dir: default_cache_dir(),
+            options: SyncOptions::default(),
         }
+    }
+
+    pub fn with_options(mut self, options: SyncOptions) -> Self {
+        self.options = options;
+        self
     }
 
     pub fn with_cache_dir(mut self, cache_dir: PathBuf) -> Self {
@@ -278,7 +308,7 @@ impl CourseCrawler {
             }
         }
 
-        let courses = self.db.get_courses()?;
+        let courses = courses_to_crawl(self.db.get_courses()?, &self.options);
         let mut total_sections = 0;
         let mut total_acts = 0;
         let mut resources_cached = 0;

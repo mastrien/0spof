@@ -733,3 +733,33 @@ fn test_desktop_ui_wires_connectivity_ping_and_autosync() {
         "app.js precisa sondar o retorno do Moodle via check_moodle_connection e disparar auto-sync"
     );
 }
+
+#[test]
+fn test_sync_settings_handlers_round_trip() {
+    let db = Database::open_in_memory().unwrap();
+    assert!(handle_get_sync_settings(&db).unwrap().skip_muted_courses);
+
+    handle_set_sync_settings(
+        &db,
+        &SyncSettingsDto {
+            skip_muted_courses: false,
+        },
+    )
+    .unwrap();
+    assert!(!handle_get_sync_settings(&db).unwrap().skip_muted_courses);
+}
+
+#[test]
+fn test_desktop_ui_wires_skip_muted_courses_setting() {
+    let app_js = include_str!("../ui/app.js");
+    let index_html = include_str!("../ui/index.html");
+    assert!(
+        index_html.contains(r#"id="check-skip-muted-sync""#),
+        "Configurações precisam do interruptor para pular disciplinas silenciadas"
+    );
+    assert!(
+        app_js.contains(r#"invoke("get_sync_settings")"#)
+            && app_js.contains(r#"invoke("set_sync_settings""#),
+        "app.js precisa ler e gravar a preferência de sync"
+    );
+}

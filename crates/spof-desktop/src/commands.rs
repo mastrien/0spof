@@ -1,6 +1,6 @@
 use crate::dto::{
     CourseDto, EnqueueResultDto, MoodleConnectionDto, OutboxItemDto, ProofDto, SectionDto,
-    SessionInfoDto, SyncSummaryDto, SystemStatusDto, UpcomingDeadlineDto,
+    SessionInfoDto, SyncSettingsDto, SyncSummaryDto, SystemStatusDto, UpcomingDeadlineDto,
 };
 use spof_core::api;
 use spof_core::auth::MoodleSession;
@@ -45,6 +45,17 @@ pub fn handle_set_course_muted(
     is_muted: bool,
 ) -> Result<(), String> {
     api::set_course_muted(database, course_id, is_muted)
+}
+
+pub fn handle_get_sync_settings(database: &Database) -> Result<SyncSettingsDto, String> {
+    api::sync_settings(database)
+}
+
+pub fn handle_set_sync_settings(
+    database: &Database,
+    settings: &SyncSettingsDto,
+) -> Result<(), String> {
+    api::set_sync_settings(database, settings)
 }
 
 pub fn handle_get_course_details(

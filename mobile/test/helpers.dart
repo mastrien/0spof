@@ -126,6 +126,18 @@ class FakeStore extends Store {
   Future<String> savedMoodleUrl() async => '';
 
   // --- Rust substituído: nada aqui toca o banco ---
+  bool storedSkipMuted = true;
+  Object? skipMutedSaveError;
+
+  @override
+  Future<bool> rustSkipMutedOnSync() async => storedSkipMuted;
+
+  @override
+  Future<void> rustSetSkipMutedOnSync(bool enabled) async {
+    if (skipMutedSaveError != null) throw skipMutedSaveError!;
+    storedSkipMuted = enabled;
+  }
+
   bool pairFails = false, syncFails = false;
   final paired = <String>[];
   var unpairs = 0;

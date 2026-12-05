@@ -80,6 +80,20 @@ pub fn set_course_muted(course_id: i64, is_muted: bool) -> Res<()> {
     api::set_course_muted(db()?, course_id, is_muted)
 }
 
+/// Pular disciplinas silenciadas na sincronização com o Moodle (padrão: sim).
+pub fn skip_muted_courses_on_sync() -> Res<bool> {
+    Ok(api::sync_settings(db()?)?.skip_muted_courses)
+}
+
+pub fn set_skip_muted_courses_on_sync(enabled: bool) -> Res<()> {
+    api::set_sync_settings(
+        db()?,
+        &api::dto::SyncSettingsDto {
+            skip_muted_courses: enabled,
+        },
+    )
+}
+
 pub fn outbox_items() -> Res<String> {
     json(&api::outbox_items(db()?)?)
 }

@@ -8,7 +8,7 @@ pub mod search;
 pub mod sync_report;
 
 use crate::auth::{MoodleClient, MoodleSession};
-use crate::crawler::{default_cache_dir, CourseCrawler};
+use crate::crawler::{default_cache_dir, CourseCrawler, SyncOptions};
 use crate::outbox::{OutboxEngine, SubmissionProof};
 use crate::storage::{
     is_material_activity, is_pdf_activity, suggested_course_export_filename, CourseExportSelection,
@@ -17,7 +17,8 @@ use crate::storage::{
 use dto::{
     ActivityDto, ActivityFileDto, CourseDto, CourseExportPreviewDto, EnqueueResultDto,
     ExportItemPreviewDto, ExportSectionPreviewDto, ImportSummaryDto, MoodleConnectionDto,
-    OutboxItemDto, ProofDto, SectionDto, SyncSummaryDto, SystemStatusDto, UpcomingDeadlineDto,
+    OutboxItemDto, ProofDto, SectionDto, SyncSettingsDto, SyncSummaryDto, SystemStatusDto,
+    UpcomingDeadlineDto,
 };
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -222,6 +223,43 @@ pub fn submission_proof(database: &Database, outbox_id: i64) -> Result<ProofDto,
 }
 
 /// `cache_dir`: onde gravar os materiais baixados; `None` usa o padrão do desktop.
+/// Chave em `app_meta` da preferência "pular disciplinas silenciadas na sync".
+pub const SKIP_MUTED_COURSES_KEY: &str = "sync.skip_muted_courses";
+
+/// Preferências da sincronização. Sem valor gravado (ou valor ilegível), vale o padrão de
+/// [`SyncOptions`]: disciplinas silenciadas são puladas.
+pub fn sync_settings(database: &Database) -> Result<SyncSettingsDto, String> {
+    let default = SyncOptions::default();
+    let skip_muted_courses = match database.meta_get(SKIP_MUTED_COURSES_KEY).map_err(err)? {
+        Some(v) => match v.as_str() {
+            "1" => true,
+            "0" => false,
+            _ => default.skip_muted_courses,
+        },
+        None => default.skip_muted_courses,
+    };
+    Ok(SyncSettingsDto { skip_muted_courses })
+}
+
+pub fn set_sync_settings(database: &Database, settings: &SyncSettingsDto) -> Result<(), String> {
+    let value = if settings.skip_muted_courses {
+        "1"
+    } else {
+        "0"
+    };
+    database
+        .meta_set(SKIP_MUTED_COURSES_KEY, value)
+        .map_err(err)
+}
+
+/// Opções do crawler montadas a partir das preferências gravadas.
+pub fn sync_options(database: &Database) -> Result<SyncOptions, String> {
+    let settings = sync_settings(database)?;
+    Ok(SyncOptions {
+        skip_muted_courses: settings.skip_muted_courses,
+    })
+}
+
 fn crawler_for(
     database: &Database,
     session: MoodleSession,
@@ -242,8 +280,10 @@ pub async fn sync_moodle(
     session: MoodleSession,
     cache_dir: Option<PathBuf>,
 ) -> Result<SyncSummaryDto, String> {
+    let options = sync_options(database)?;
     let before = sync_report::snapshot(database).ok();
     let result = crawler_for(database, session, cache_dir)?
+        .with_options(options)
         .sync_all()
         .await
         .map_err(|e| format!("Falha na sincronização: {e}"))?;
@@ -914,5 +954,101 @@ mod tests {
         assert!(!status.session_valid);
         assert!(status.error.is_none());
         assert!(!status.checked_at.is_empty());
+    }
+
+    #[test]
+    fn sync_settings_default_to_skipping_muted_courses() {
+        let db = Database::open_in_memory().unwrap();
+        assert!(sync_settings(&db).unwrap().skip_muted_courses);
+        assert!(sync_options(&db).unwrap().skip_muted_courses);
+    }
+
+    #[test]
+    fn sync_settings_round_trip_and_feed_crawler_options() {
+        let db = Database::open_in_memory().unwrap();
+        set_sync_settings(
+            &db,
+            &SyncSettingsDto {
+                skip_muted_courses: false,
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            db.meta_get(SKIP_MUTED_COURSES_KEY).unwrap().as_deref(),
+            Some("0")
+        );
+        assert!(!sync_settings(&db).unwrap().skip_muted_courses);
+        assert!(!sync_options(&db).unwrap().skip_muted_courses);
+
+        set_sync_settings(
+            &db,
+            &SyncSettingsDto {
+                skip_muted_courses: true,
+            },
+        )
+        .unwrap();
+        assert!(sync_settings(&db).unwrap().skip_muted_courses);
+        assert!(sync_options(&db).unwrap().skip_muted_courses);
+    }
+
+    #[test]
+    fn sync_settings_fall_back_to_default_on_garbage_value() {
+        let db = Database::open_in_memory().unwrap();
+        db.meta_set(SKIP_MUTED_COURSES_KEY, "talvez").unwrap();
+        assert!(sync_settings(&db).unwrap().skip_muted_courses);
+    }
+
+    /// A preferência gravada chega ao crawler: desligada, a disciplina silenciada é aberta.
+    #[tokio::test]
+    async fn sync_moodle_applies_stored_skip_muted_preference() {
+        use crate::test_support::{dashboard_with, FakeMoodle};
+
+        for (skip, expect_muted_hit) in [(true, false), (false, true)] {
+            let fake = FakeMoodle::start(vec![
+                (
+                    "/my/courses.php".to_string(),
+                    dashboard_with("https://moodle.invalid", &[1, 2]),
+                ),
+                (
+                    "/course/view.php?id=1".to_string(),
+                    "<html></html>".to_string(),
+                ),
+                (
+                    "/course/view.php?id=2".to_string(),
+                    "<html></html>".to_string(),
+                ),
+            ]);
+            let db = Database::open_in_memory().unwrap();
+            db.upsert_course(&Course {
+                id: 2,
+                fullname: "Silenciada".into(),
+                shortname: "S".into(),
+                summary: None,
+                last_synced_at: None,
+                is_muted: false,
+            })
+            .unwrap();
+            db.set_course_muted(2, true).unwrap();
+            set_sync_settings(
+                &db,
+                &SyncSettingsDto {
+                    skip_muted_courses: skip,
+                },
+            )
+            .unwrap();
+
+            let tmp = tempfile::tempdir().unwrap();
+            let session = MoodleSession::new(fake.base_url.clone(), "abc".to_string());
+            sync_moodle(&db, session, Some(tmp.path().to_path_buf()))
+                .await
+                .unwrap();
+            assert!(fake.hit("/course/view.php?id=1"));
+            assert_eq!(
+                fake.hit("/course/view.php?id=2"),
+                expect_muted_hit,
+                "skip_muted_courses={skip} hits={:?}",
+                fake.hits.lock().unwrap()
+            );
+        }
     }
 }

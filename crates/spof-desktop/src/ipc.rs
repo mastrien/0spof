@@ -2,9 +2,10 @@ use crate::auth_window::handle_open_moodle_login_window;
 use crate::commands::{
     handle_check_moodle_connection, handle_download_activity_media, handle_enqueue_submission,
     handle_get_course_details, handle_get_courses, handle_get_outbox_items,
-    handle_get_session_info, handle_get_submission_proof, handle_get_system_status,
-    handle_get_upcoming_deadlines, handle_open_target, handle_save_session,
-    handle_set_course_muted, handle_sync_moodle, AppState,
+    handle_get_session_info, handle_get_submission_proof, handle_get_sync_settings,
+    handle_get_system_status, handle_get_upcoming_deadlines, handle_open_target,
+    handle_save_session, handle_set_course_muted, handle_set_sync_settings, handle_sync_moodle,
+    AppState,
 };
 use crate::data_commands::{
     handle_check_for_updates, handle_export_course_package, handle_export_data,
@@ -13,8 +14,8 @@ use crate::data_commands::{
 };
 use crate::dto::{
     CourseDto, CourseExportPreviewDto, EnqueueResultDto, ImportSummaryDto, MoodleConnectionDto,
-    OutboxItemDto, ProofDto, SectionDto, SessionInfoDto, SyncSummaryDto, SystemStatusDto,
-    UpcomingDeadlineDto, UpdateInfoDto,
+    OutboxItemDto, ProofDto, SectionDto, SessionInfoDto, SyncSettingsDto, SyncSummaryDto,
+    SystemStatusDto, UpcomingDeadlineDto, UpdateInfoDto,
 };
 use crate::offline_view::{
     handle_get_open_capabilities, handle_read_offline_page, handle_read_offline_pdf,
@@ -49,6 +50,21 @@ pub fn set_course_muted(
     is_muted: bool,
 ) -> Result<(), String> {
     handle_set_course_muted(&state.db, course_id, is_muted)
+}
+
+#[tauri::command]
+pub fn get_sync_settings(
+    state: tauri::State<'_, Arc<AppState>>,
+) -> Result<SyncSettingsDto, String> {
+    handle_get_sync_settings(&state.db)
+}
+
+#[tauri::command]
+pub fn set_sync_settings(
+    state: tauri::State<'_, Arc<AppState>>,
+    settings: SyncSettingsDto,
+) -> Result<(), String> {
+    handle_set_sync_settings(&state.db, &settings)
 }
 
 #[tauri::command]

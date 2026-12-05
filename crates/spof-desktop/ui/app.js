@@ -2763,6 +2763,32 @@ if (btnWipeData) {
 }
 
 
+// Preferências da sincronização com o Moodle (gravadas no banco local)
+const checkSkipMutedSync = document.getElementById("check-skip-muted-sync");
+if (checkSkipMutedSync) {
+  (async () => {
+    try {
+      const prefs = await invoke("get_sync_settings");
+      checkSkipMutedSync.checked = !!prefs.skip_muted_courses;
+    } catch (err) {
+      console.error("sync settings:", err);
+      const box = document.getElementById("sync-prefs-result");
+      if (box) box.innerText = "Não foi possível ler a preferência salva: " + err;
+    }
+  })();
+  checkSkipMutedSync.addEventListener("change", async () => {
+    const box = document.getElementById("sync-prefs-result");
+    const wanted = checkSkipMutedSync.checked;
+    try {
+      await invoke("set_sync_settings", { settings: { skip_muted_courses: wanted } });
+      if (box) box.innerText = "";
+    } catch (err) {
+      checkSkipMutedSync.checked = !wanted;
+      if (box) box.innerText = "Erro ao salvar a preferência: " + err;
+    }
+  });
+}
+
 // Sincronização com o celular (servidor local + QR code)
 let syncInfo = null;
 
