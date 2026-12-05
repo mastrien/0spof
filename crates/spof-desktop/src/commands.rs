@@ -153,6 +153,13 @@ pub async fn handle_sync_moodle(state: &AppState) -> Result<SyncSummaryDto, Stri
     api::sync_moodle(&state.db, session, None).await
 }
 
+pub async fn handle_sync_moodle_full(state: &AppState) -> Result<SyncSummaryDto, String> {
+    let session = current_session(state).ok_or_else(|| {
+        "Nenhuma sessão configurada. Configure a conexão nas Configurações.".to_string()
+    })?;
+    api::sync_moodle_full(&state.db, session, None).await
+}
+
 pub async fn handle_check_moodle_connection(state: &AppState) -> MoodleConnectionDto {
     let session = current_session(state);
     api::check_moodle_connection(session).await

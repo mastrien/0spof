@@ -257,6 +257,7 @@ pub fn sync_options(database: &Database) -> Result<SyncOptions, String> {
     let settings = sync_settings(database)?;
     Ok(SyncOptions {
         skip_muted_courses: settings.skip_muted_courses,
+        ..SyncOptions::default()
     })
 }
 
@@ -275,12 +276,35 @@ fn crawler_for(
     })
 }
 
+/// Sincronização padrão: pula o que não costuma mudar (tarefas entregues e encerradas,
+/// tópicos de fórum inalterados).
 pub async fn sync_moodle(
     database: &Database,
     session: MoodleSession,
     cache_dir: Option<PathBuf>,
 ) -> Result<SyncSummaryDto, String> {
-    let options = sync_options(database)?;
+    run_sync(database, session, cache_dir, false).await
+}
+
+/// Sincronização completa: recheca tudo (nota/comentários de tarefas já encerradas, fóruns).
+pub async fn sync_moodle_full(
+    database: &Database,
+    session: MoodleSession,
+    cache_dir: Option<PathBuf>,
+) -> Result<SyncSummaryDto, String> {
+    run_sync(database, session, cache_dir, true).await
+}
+
+async fn run_sync(
+    database: &Database,
+    session: MoodleSession,
+    cache_dir: Option<PathBuf>,
+    full: bool,
+) -> Result<SyncSummaryDto, String> {
+    let options = SyncOptions {
+        full,
+        ..sync_options(database)?
+    };
     let before = sync_report::snapshot(database).ok();
     let result = crawler_for(database, session, cache_dir)?
         .with_options(options)
@@ -1050,5 +1074,40 @@ mod tests {
                 fake.hits.lock().unwrap()
             );
         }
+    }
+
+    /// `sync_moodle` pula a tarefa entregue e encerrada; `sync_moodle_full` a reabre.
+    #[tokio::test]
+    async fn sync_moodle_full_rechecks_closed_submitted_assignment() {
+        use crate::test_support::{dashboard_with, FakeMoodle};
+
+        let fake = FakeMoodle::start(vec![]);
+        let base = fake.base_url.clone();
+        fake.set_route("/my/courses.php", dashboard_with(&base, &[1]));
+        fake.set_route(
+            "/course/view.php?id=1",
+            format!(
+                r#"<html><li id="section-1" class="section" data-id="10"><span class="sectionname">S1</span><ul><li id="module-60" class="activity assign"><a href="{base}/mod/assign/view.php?id=60"><span class="instancename">T</span></a></li></ul></li></html>"#
+            ),
+        );
+        fake.set_route(
+            "/mod/assign/view.php?id=60",
+            r#"<html><h2>T</h2><table class="generaltable"><tr><th>Status de envio</th><td>Submetido para avaliação</td></tr><tr><th>Data de entrega</th><td>quarta, 12 nov. 2020, 23:59</td></tr></table></html>"#.to_string(),
+        );
+        let db = Database::open_in_memory().unwrap();
+        let tmp = tempfile::tempdir().unwrap();
+        let session = || MoodleSession::new(fake.base_url.clone(), "abc".to_string());
+        let dir = || Some(tmp.path().to_path_buf());
+
+        sync_moodle(&db, session(), dir()).await.unwrap();
+        assert!(db.get_activity(60).unwrap().unwrap().is_submitted);
+
+        fake.clear_hits();
+        sync_moodle(&db, session(), dir()).await.unwrap();
+        assert!(!fake.hit("/mod/assign/view.php?id=60"));
+
+        fake.clear_hits();
+        sync_moodle_full(&db, session(), dir()).await.unwrap();
+        assert!(fake.hit("/mod/assign/view.php?id=60"));
     }
 }

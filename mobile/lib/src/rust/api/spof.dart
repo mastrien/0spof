@@ -66,6 +66,10 @@ Future<void> logout() => RustLib.instance.api.crateApiSpofLogout();
 
 Future<String> syncMoodle() => RustLib.instance.api.crateApiSpofSyncMoodle();
 
+/// Sincronização completa: recheca tarefas entregues e encerradas e todos os tópicos de fórum.
+Future<String> syncMoodleFull() =>
+    RustLib.instance.api.crateApiSpofSyncMoodleFull();
+
 Future<String> downloadActivityMedia({
   required PlatformInt64 activityId,
   required bool allowVideo,

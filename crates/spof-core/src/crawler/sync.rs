@@ -50,14 +50,46 @@ pub(crate) fn cache_dir_from_env(
 pub struct SyncOptions {
     /// Não abre as páginas de disciplinas silenciadas (só atualiza nome/resumo vindos do painel).
     pub skip_muted_courses: bool,
+    /// Sincronização completa: recheca tudo, inclusive tarefas entregues e encerradas e
+    /// tópicos de fórum que não mudaram. A padrão (`false`) pula esses.
+    pub full: bool,
 }
 
 impl Default for SyncOptions {
     fn default() -> Self {
         Self {
             skip_muted_courses: true,
+            full: false,
         }
     }
+}
+
+/// Prefixo em `app_meta` da marca "este aparelho já abriu a tarefa entregue e encerrada e
+/// baixou os anexos dela". É local: não vai no backup nem no pareamento.
+pub const ASSIGN_CHECKED_KEY_PREFIX: &str = "assign_closed_checked:";
+
+pub(crate) fn assign_checked_key(activity_id: i64) -> String {
+    format!("{ASSIGN_CHECKED_KEY_PREFIX}{activity_id}")
+}
+
+/// Tarefa entregue e com prazo vencido (sem prazo conhecido não conta como encerrada).
+pub(crate) fn is_submitted_and_closed(act: &Activity, now: chrono::DateTime<chrono::Utc>) -> bool {
+    act.activity_type == ActivityType::Assign
+        && act.is_submitted
+        && act.due_date.is_some_and(|due| due < now)
+}
+
+/// Na sync padrão, a tarefa entregue e encerrada não é reaberta (nota e comentários novos só
+/// aparecem na sync completa), desde que este aparelho já a tenha aberto nesse estado
+/// (`checked_here`). Sem isso, um aparelho que recebeu a tarefa por pareamento ou backup
+/// nunca baixaria os anexos dela.
+pub(crate) fn can_skip_assignment(
+    act: &Activity,
+    now: chrono::DateTime<chrono::Utc>,
+    options: &SyncOptions,
+    checked_here: bool,
+) -> bool {
+    !options.full && checked_here && is_submitted_and_closed(act, now)
 }
 
 /// Disciplinas cujas páginas a sincronização deve abrir, conforme as opções.
@@ -749,13 +781,30 @@ impl CourseCrawler {
         };
 
         if act.activity_type == ActivityType::Assign {
+            let now = chrono::Utc::now();
+            let key = assign_checked_key(act.id);
+            let checked_here = self.db.meta_get(&key).ok().flatten().is_some();
+            if can_skip_assignment(act, now, &self.options, checked_here) {
+                return 0;
+            }
             if let Ok(assign_html) = fetch_html(http, session, act_url).await {
                 let attachments = self.apply_assignment_html(act.id, &assign_html);
                 self.inline_stored_activity_description(http, session, act.id)
                     .await;
-                return self
-                    .cache_attachments(http, session, act, &attachments)
+                let downloaded = self
+                    .download_attachments_list(http, session, act, &attachments, false)
                     .await;
+                // só marca com os anexos baixados sem erro: se algo falhou, a próxima sync reabre
+                let closed_now = self
+                    .db
+                    .get_activity(act.id)
+                    .ok()
+                    .flatten()
+                    .is_some_and(|a| is_submitted_and_closed(&a, now));
+                if downloaded.is_ok() && closed_now {
+                    let _ = self.db.meta_set(&key, "1");
+                }
+                return downloaded.unwrap_or(0);
             }
             return 0;
         }
@@ -763,7 +812,7 @@ impl CourseCrawler {
         if act.activity_type == ActivityType::Forum {
             if let Ok(forum_html) = fetch_html(http, session, act_url).await {
                 let items = self
-                    .read_forum_discussions(http, session, act.id, &forum_html, true)
+                    .read_forum_discussions(http, session, act.id, &forum_html, !self.options.full)
                     .await;
                 let attachments = self.apply_forum_discussions(act.id, &items);
                 self.inline_stored_activity_description(http, session, act.id)

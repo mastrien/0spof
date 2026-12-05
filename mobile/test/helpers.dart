@@ -126,6 +126,14 @@ class FakeStore extends Store {
   Future<String> savedMoodleUrl() async => '';
 
   // --- Rust substituído: nada aqui toca o banco ---
+  final syncCalls = <bool>[];
+
+  @override
+  Future<String> rustSyncMoodle({required bool full}) async {
+    syncCalls.add(full);
+    return '{"courses_synced":1,"sections_synced":1,"activities_synced":2,"resources_cached":0}';
+  }
+
   bool storedSkipMuted = true;
   Object? skipMutedSaveError;
 

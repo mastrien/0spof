@@ -1983,7 +1983,7 @@ let syncInFlight = false;
 let probeInFlight = false;
 const MOODLE_PING_INTERVAL_MS = 60000;
 
-async function runMoodleSync({ silent = false } = {}) {
+async function runMoodleSync({ silent = false, full = false } = {}) {
   if (syncInFlight) return null;
   syncInFlight = true;
   if (silent) {
@@ -1994,7 +1994,7 @@ async function runMoodleSync({ silent = false } = {}) {
     btnSync.innerText = "Sincronizando...";
   }
   try {
-    const summary = await invoke("sync_moodle");
+    const summary = await invoke(full ? "sync_moodle_full" : "sync_moodle");
     state.syncError = null;
     if (!silent) {
       if (summary.courses_synced === 0) {
@@ -2066,6 +2066,24 @@ btnSync.addEventListener("click", async () => {
     btnSync.innerHTML = originalText;
   }
 });
+
+// Sincronização completa (recheca tarefas encerradas e fóruns sem novidade)
+const btnSyncFull = document.getElementById("btn-sync-full");
+if (btnSyncFull) {
+  btnSyncFull.addEventListener("click", async () => {
+    if (syncInFlight) return;
+    // `runMoodleSync` não silenciosa troca o texto do botão principal; quem restaura é quem chama
+    const mainOriginal = btnSync.innerHTML;
+    btnSyncFull.disabled = true;
+    try {
+      await runMoodleSync({ full: true });
+    } finally {
+      btnSyncFull.disabled = false;
+      btnSync.disabled = false;
+      btnSync.innerHTML = mainOriginal;
+    }
+  });
+}
 
 const proofModal = document.getElementById("proof-modal");
 const proofText = document.getElementById("proof-text");

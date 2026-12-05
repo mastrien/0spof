@@ -763,3 +763,22 @@ fn test_desktop_ui_wires_skip_muted_courses_setting() {
         "app.js precisa ler e gravar a preferência de sync"
     );
 }
+
+#[tokio::test]
+async fn test_sync_moodle_full_requires_session() {
+    let state = AppState::new(Database::open_in_memory().unwrap());
+    let err = handle_sync_moodle_full(&state).await.unwrap_err();
+    assert!(err.contains("Nenhuma sessão configurada"));
+}
+
+#[test]
+fn test_desktop_ui_wires_full_sync_button() {
+    let app_js = include_str!("../ui/app.js");
+    let index_html = include_str!("../ui/index.html");
+    assert!(index_html.contains(r#"id="btn-sync-full""#));
+    assert!(
+        app_js.contains(r#"invoke(full ? "sync_moodle_full" : "sync_moodle")"#)
+            && app_js.contains("runMoodleSync({ full: true })"),
+        "o botão precisa disparar a sincronização completa"
+    );
+}

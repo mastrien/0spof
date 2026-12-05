@@ -15,7 +15,7 @@ pub mod update;
 pub(crate) mod test_support;
 
 pub use auth::{MoodleClient, MoodleSession};
-pub use crawler::{AssignmentDetails, CourseCrawler, SyncSummary};
+pub use crawler::{AssignmentDetails, CourseCrawler, SyncOptions, SyncSummary};
 pub use crypto::*;
 pub use error::{Result, SpofError};
 pub use models::*;

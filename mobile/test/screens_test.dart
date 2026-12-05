@@ -266,6 +266,37 @@ void main() {
       expect(store.skipMutedOnSync, isTrue);
     });
 
+    testWidgets('Ajustes: sincronização completa chama o Rust com full', (tester) async {
+      final store = FakeStore()
+        ..session = SessionInfo.fromJson({'is_authenticated': true, 'base_url': 'https://moodle.test'});
+      tester.view.physicalSize = const Size(800, 3000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(app(Scaffold(
+        body: ListenableBuilder(listenable: store, builder: (_, _) => SettingsPage(store: store)),
+      )));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Sincronização completa'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Sincronizar com o Moodle'));
+      await tester.pumpAndSettle();
+      expect(store.syncCalls, [true, false]);
+      expect(store.lastSyncMessage, contains('1 disciplinas'));
+    });
+
+    testWidgets('Ajustes: sincronização completa desabilitada sem sessão', (tester) async {
+      final store = FakeStore();
+      tester.view.physicalSize = const Size(800, 3000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(app(Scaffold(body: SettingsPage(store: store))));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Sincronização completa'));
+      await tester.pumpAndSettle();
+      expect(store.syncCalls, isEmpty);
+    });
+
     testWidgets('casca tem 4 destinos e selo com a fila', (tester) async {
       final store = FakeStore()..outbox = [outboxItem(1, 'pending'), outboxItem(2, 'delivered')];
       await tester.pumpWidget(app(HomeShell(store: store), b: Brightness.dark));

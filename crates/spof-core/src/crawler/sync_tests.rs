@@ -458,6 +458,7 @@ fn courses_to_crawl_skips_muted_only_when_enabled() {
         all.clone(),
         &SyncOptions {
             skip_muted_courses: true,
+            ..SyncOptions::default()
         },
     );
     let ids: Vec<i64> = skipping.iter().map(|c| c.id).collect();
@@ -467,6 +468,7 @@ fn courses_to_crawl_skips_muted_only_when_enabled() {
         all,
         &SyncOptions {
             skip_muted_courses: false,
+            ..SyncOptions::default()
         },
     );
     let ids: Vec<i64> = everything.iter().map(|c| c.id).collect();
@@ -479,6 +481,7 @@ fn crawler_with_options_keeps_the_given_options() {
     let client = MoodleClient::new("https://moodle.if.edu.br".to_string()).unwrap();
     let opts = SyncOptions {
         skip_muted_courses: false,
+        full: true,
     };
     let crawler = CourseCrawler::new(db, client).with_options(opts);
     assert_eq!(crawler.options, opts);
@@ -512,7 +515,10 @@ async fn run_sync_with_muted_course(skip_muted_courses: bool) -> FakeMoodle {
     let tmp = tempfile::tempdir().unwrap();
     let crawler = CourseCrawler::new(db.clone(), client)
         .with_cache_dir(tmp.path().to_path_buf())
-        .with_options(SyncOptions { skip_muted_courses });
+        .with_options(SyncOptions {
+            skip_muted_courses,
+            ..SyncOptions::default()
+        });
     let summary = crawler.sync_all().await.unwrap();
     assert_eq!(
         summary.courses_synced, 2,
@@ -660,4 +666,246 @@ async fn manual_forum_download_always_reopens_discussions() {
     let _ = crawler.download_activity(50, false).await;
     assert!(fake.hit("/mod/forum/discuss.php?d=1"));
     assert!(fake.hit("/mod/forum/discuss.php?d=2"));
+}
+
+fn assign(is_submitted: bool, due_date: Option<chrono::DateTime<chrono::Utc>>) -> Activity {
+    Activity {
+        id: 60,
+        section_id: 10,
+        title: "Trabalho".into(),
+        activity_type: ActivityType::Assign,
+        url: None,
+        description: None,
+        local_file_path: None,
+        content_mime: None,
+        due_date,
+        is_submitted,
+    }
+}
+
+#[test]
+fn can_skip_assignment_only_submitted_closed_and_checked_here_in_standard_sync() {
+    let now = chrono::Utc::now();
+    let past = Some(now - chrono::Duration::days(1));
+    let future = Some(now + chrono::Duration::days(1));
+    let std_opts = SyncOptions::default();
+    let full = SyncOptions {
+        full: true,
+        ..SyncOptions::default()
+    };
+
+    assert!(can_skip_assignment(
+        &assign(true, past),
+        now,
+        &std_opts,
+        true
+    ));
+    assert!(
+        !can_skip_assignment(&assign(true, past), now, &std_opts, false),
+        "nunca aberta neste aparelho (pareamento/backup)"
+    );
+    assert!(
+        !can_skip_assignment(&assign(true, past), now, &full, true),
+        "completa recheca"
+    );
+    assert!(
+        !can_skip_assignment(&assign(false, past), now, &std_opts, true),
+        "não entregue"
+    );
+    assert!(
+        !can_skip_assignment(&assign(true, future), now, &std_opts, true),
+        "ainda aberta"
+    );
+    assert!(
+        !can_skip_assignment(&assign(true, None), now, &std_opts, true),
+        "sem prazo"
+    );
+    let mut forum = assign(true, past);
+    forum.activity_type = ActivityType::Forum;
+    assert!(
+        !can_skip_assignment(&forum, now, &std_opts, true),
+        "só tarefas"
+    );
+}
+
+/// Disciplina 1 com a tarefa 60 (entregue, prazo em 2020) e a tarefa 61 (não entregue, 2020).
+fn assign_moodle() -> FakeMoodle {
+    let fake = FakeMoodle::start(vec![]);
+    let base = fake.base_url.clone();
+    fake.set_route("/my/courses.php", dashboard_with(&base, &[1]));
+    fake.set_route(
+        "/course/view.php?id=1",
+        format!(
+            r#"<html><li id="section-1" class="section" data-id="10"><span class="sectionname">S1</span><ul>
+            <li id="module-60" class="activity assign"><a href="{base}/mod/assign/view.php?id=60"><span class="instancename">Entregue</span></a></li>
+            <li id="module-61" class="activity assign"><a href="{base}/mod/assign/view.php?id=61"><span class="instancename">Pendente</span></a></li>
+            </ul></li></html>"#
+        ),
+    );
+    let page = |status: &str| {
+        format!(
+            r#"<html><h2>Tarefa</h2><div class="submissionstatustable"><table class="generaltable">
+            <tr><th>Status de envio</th><td>{status}</td></tr>
+            <tr><th>Data de entrega</th><td>quarta, 12 nov. 2020, 23:59</td></tr>
+            </table></div></html>"#
+        )
+    };
+    fake.set_route(
+        "/mod/assign/view.php?id=60",
+        page("Submetido para avaliação"),
+    );
+    fake.set_route("/mod/assign/view.php?id=61", page("Nenhum envio"));
+    fake
+}
+
+#[tokio::test]
+async fn standard_sync_skips_submitted_closed_assignment_full_sync_rechecks() {
+    let fake = assign_moodle();
+    let db = Database::open_in_memory().unwrap();
+    let tmp = tempfile::tempdir().unwrap();
+    let crawler = forum_crawler(&db, &fake, tmp.path());
+
+    // 1ª sync: ainda não se sabe que foi entregue, então abre as duas
+    crawler.sync_all().await.unwrap();
+    assert!(fake.hit("/mod/assign/view.php?id=60"));
+    assert!(fake.hit("/mod/assign/view.php?id=61"));
+    let stored = db.get_activity(60).unwrap().unwrap();
+    assert!(stored.is_submitted && stored.due_date.is_some());
+
+    // padrão: a entregue e encerrada fica de fora; a pendente continua sendo checada
+    fake.clear_hits();
+    crawler.sync_all().await.unwrap();
+    assert!(!fake.hit("/mod/assign/view.php?id=60"));
+    assert!(fake.hit("/mod/assign/view.php?id=61"));
+
+    // completa: recheca a entregue também
+    fake.clear_hits();
+    let full = forum_crawler(&db, &fake, tmp.path()).with_options(SyncOptions {
+        full: true,
+        ..SyncOptions::default()
+    });
+    full.sync_all().await.unwrap();
+    assert!(fake.hit("/mod/assign/view.php?id=60"));
+    assert!(fake.hit("/mod/assign/view.php?id=61"));
+}
+
+#[tokio::test]
+async fn full_sync_reopens_unchanged_forum_discussions() {
+    let fake = forum_moodle();
+    let db = Database::open_in_memory().unwrap();
+    let tmp = tempfile::tempdir().unwrap();
+    forum_crawler(&db, &fake, tmp.path())
+        .sync_all()
+        .await
+        .unwrap();
+
+    fake.clear_hits();
+    forum_crawler(&db, &fake, tmp.path())
+        .with_options(SyncOptions {
+            full: true,
+            ..SyncOptions::default()
+        })
+        .sync_all()
+        .await
+        .unwrap();
+    assert!(fake.hit("/mod/forum/discuss.php?d=1"));
+    assert!(fake.hit("/mod/forum/discuss.php?d=2"));
+}
+
+const ENUNCIADO: &str = "/pluginfile.php/1/mod_assign/introattachment/0/enunciado.pdf";
+
+/// Tarefa 60 entregue e encerrada, com um PDF de enunciado servido em `host`.
+fn assign_with_attachment(fake: &FakeMoodle, host: &str) {
+    fake.set_route(
+        "/mod/assign/view.php?id=60",
+        format!(
+            r#"<html><h2>T</h2><table class="generaltable"><tr><th>Status de envio</th><td>Submetido para avaliação</td></tr><tr><th>Data de entrega</th><td>quarta, 12 nov. 2020, 23:59</td></tr></table><div id="intro"><a href="{host}{ENUNCIADO}">enunciado.pdf</a></div></html>"#
+        ),
+    );
+}
+
+#[tokio::test]
+async fn paired_device_downloads_closed_assignment_once_then_skips() {
+    let fake = assign_moodle();
+    let base = fake.base_url.clone();
+    assign_with_attachment(&fake, &base);
+    fake.set_route(ENUNCIADO, "%PDF-1.4 x".into());
+
+    // o PC já sabe que a tarefa foi entregue e encerrou; o celular recebe isso pelo pareamento
+    let pc = Database::open_in_memory().unwrap();
+    pc.upsert_course(&course(1, false)).unwrap();
+    pc.upsert_section(&crate::models::Section {
+        id: 10,
+        course_id: 1,
+        name: "S1".into(),
+        summary: None,
+        activities: vec![],
+    })
+    .unwrap();
+    let mut a = assign(true, Some(chrono::Utc::now() - chrono::Duration::days(400)));
+    a.url = Some(format!("{base}/mod/assign/view.php?id=60"));
+    pc.upsert_activity(&a).unwrap();
+    let phone = Database::open_in_memory().unwrap();
+    phone
+        .apply_snapshot(&pc.sync_snapshot("PC").unwrap())
+        .unwrap();
+
+    let tmp = tempfile::tempdir().unwrap();
+    let crawler = forum_crawler(&phone, &fake, tmp.path());
+    crawler.sync_all().await.unwrap();
+    assert!(
+        fake.hit("/mod/assign/view.php?id=60"),
+        "1ª vez neste aparelho abre"
+    );
+    assert_eq!(
+        phone.get_activity_files(60).unwrap().len(),
+        1,
+        "e baixa o anexo"
+    );
+
+    fake.clear_hits();
+    crawler.sync_all().await.unwrap();
+    assert!(
+        !fake.hit("/mod/assign/view.php?id=60"),
+        "depois disso, pula"
+    );
+}
+
+#[tokio::test]
+async fn failed_attachment_download_keeps_closed_assignment_in_standard_sync() {
+    let fake = assign_moodle();
+    // na 1ª sync o servidor do PDF recusa a conexão (porta fechada): o download falha
+    let dead = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let dead_host = format!("http://{}", dead.local_addr().unwrap());
+    drop(dead);
+    assign_with_attachment(&fake, &dead_host);
+    let db = Database::open_in_memory().unwrap();
+    let tmp = tempfile::tempdir().unwrap();
+    let crawler = forum_crawler(&db, &fake, tmp.path());
+    crawler.sync_all().await.unwrap();
+    assert!(db.get_activity_files(60).unwrap().is_empty());
+
+    // o PDF volta ao ar
+    let base = fake.base_url.clone();
+    assign_with_attachment(&fake, &base);
+    fake.set_route(ENUNCIADO, "%PDF-1.4 x".into());
+    fake.clear_hits();
+    crawler.sync_all().await.unwrap();
+    assert!(
+        fake.hit("/mod/assign/view.php?id=60"),
+        "anexo falhou: reabre"
+    );
+    assert_eq!(db.get_activity_files(60).unwrap().len(), 1);
+
+    fake.clear_hits();
+    crawler.sync_all().await.unwrap();
+    assert!(!fake.hit("/mod/assign/view.php?id=60"));
+}
+
+#[test]
+fn wipe_all_data_forgets_assignment_marks() {
+    let db = Database::open_in_memory().unwrap();
+    db.meta_set(&assign_checked_key(60), "1").unwrap();
+    db.wipe_all_data().unwrap();
+    assert!(db.meta_get(&assign_checked_key(60)).unwrap().is_none());
 }
