@@ -1060,6 +1060,7 @@ async fn fetch_html(http: &reqwest::Client, session: &MoodleSession, url: &str) 
             "Sessão expirada ao carregar página do Moodle".to_string(),
         ));
     }
+    resource::ensure_http_success(resp.status(), "ao carregar página do Moodle")?;
     resp.text()
         .await
         .map_err(|e| SpofError::Network(format!("Erro ao ler resposta HTML: {}", e)))

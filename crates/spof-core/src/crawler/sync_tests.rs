@@ -909,3 +909,80 @@ fn wipe_all_data_forgets_assignment_marks() {
     db.wipe_all_data().unwrap();
     assert!(db.meta_get(&assign_checked_key(60)).unwrap().is_none());
 }
+
+/// Disciplina 1 com uma página (70) e a tarefa 60, as duas respondendo com erro HTTP.
+fn error_pages_moodle() -> FakeMoodle {
+    let fake = FakeMoodle::start(vec![]);
+    let base = fake.base_url.clone();
+    fake.set_route("/my/courses.php", dashboard_with(&base, &[1]));
+    fake.set_route(
+        "/course/view.php?id=1",
+        format!(
+            r#"<html><li id="section-1" class="section" data-id="10"><span class="sectionname">S1</span><ul>
+            <li id="module-70" class="activity page"><a href="{base}/mod/page/view.php?id=70"><span class="instancename">Leitura</span></a></li>
+            <li id="module-60" class="activity assign"><a href="{base}/mod/assign/view.php?id=60"><span class="instancename">Tarefa</span></a></li>
+            </ul></li></html>"#
+        ),
+    );
+    fake.set_route_status(
+        "/mod/page/view.php?id=70",
+        500,
+        "<html><body><div class=\"errorbox\">Erro interno do Moodle</div></body></html>".into(),
+    );
+    fake.set_route_status(
+        "/mod/assign/view.php?id=60",
+        503,
+        "<html><body>Manutenção</body></html>".into(),
+    );
+    fake
+}
+
+/// Regressão #327: página de erro não vira conteúdo offline nem "desfaz" a entrega.
+#[tokio::test]
+async fn sync_ignores_http_error_pages() {
+    let fake = error_pages_moodle();
+    let db = Database::open_in_memory().unwrap();
+    db.upsert_course(&course(1, false)).unwrap();
+    db.upsert_section(&crate::models::Section {
+        id: 10,
+        course_id: 1,
+        name: "S1".into(),
+        summary: None,
+        activities: vec![],
+    })
+    .unwrap();
+    // tarefa que este aparelho já sabe entregue, prazo ainda aberto (precisa ser checada)
+    let mut a = assign(true, Some(chrono::Utc::now() + chrono::Duration::days(3)));
+    a.url = Some(format!("{}/mod/assign/view.php?id=60", fake.base_url));
+    db.upsert_activity(&a).unwrap();
+
+    let tmp = tempfile::tempdir().unwrap();
+    forum_crawler(&db, &fake, tmp.path())
+        .sync_all()
+        .await
+        .unwrap();
+    assert!(fake.hit("/mod/page/view.php?id=70"));
+    assert!(fake.hit("/mod/assign/view.php?id=60"));
+
+    assert!(
+        db.get_activity_files(70).unwrap().is_empty(),
+        "página de erro não pode ser salva como conteúdo offline"
+    );
+    assert!(
+        db.get_activity(60).unwrap().unwrap().is_submitted,
+        "a página de manutenção não pode marcar a tarefa como não entregue"
+    );
+}
+
+#[tokio::test]
+async fn manual_download_reports_http_error() {
+    let fake = error_pages_moodle();
+    let db = Database::open_in_memory().unwrap();
+    let tmp = tempfile::tempdir().unwrap();
+    let crawler = forum_crawler(&db, &fake, tmp.path());
+    crawler.sync_all().await.unwrap();
+
+    let err = crawler.download_activity(70, false).await.unwrap_err();
+    assert!(err.to_string().contains("HTTP 500"), "{err}");
+    assert!(db.get_activity_files(70).unwrap().is_empty());
+}

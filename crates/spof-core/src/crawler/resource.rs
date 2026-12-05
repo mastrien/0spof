@@ -489,6 +489,19 @@ pub async fn resolve_external_url(
     Ok(None)
 }
 
+/// Resposta fora da faixa 2xx vira erro: o corpo é uma página de erro do Moodle/servidor e não
+/// pode ser gravado como arquivo nem lido como conteúdo. Vem depois da checagem de login, que
+/// trata o redirecionamento para `/login/` como sessão expirada.
+pub(crate) fn ensure_http_success(status: reqwest::StatusCode, context: &str) -> Result<()> {
+    if status.is_success() {
+        return Ok(());
+    }
+    Err(SpofError::Network(format!(
+        "HTTP {} {context}",
+        status.as_u16()
+    )))
+}
+
 pub async fn download_activity_resource(
     http: &reqwest::Client,
     session: &MoodleSession,
@@ -529,6 +542,7 @@ pub async fn download_activity_resource(
             "Sessão expirada ao acessar recurso".to_string(),
         ));
     }
+    ensure_http_success(resp.status(), "ao baixar recurso")?;
 
     let classification =
         classify_download(&content_type, &final_url, content_disposition.as_deref());

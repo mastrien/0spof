@@ -1,11 +1,12 @@
 //! Apoio compartilhado pelos testes do crate (só compila em `cfg(test)`).
 
 /// Moodle falso em `127.0.0.1`: responde HTML fixo por caminho e registra cada caminho pedido.
-/// `routes` mapeia caminho+query exatos → corpo HTML; o resto recebe 404.
+/// `routes` mapeia caminho+query exatos → corpo HTML (status 200); o resto recebe 404 com uma
+/// página de erro em HTML, como o Moodle real. `set_route_status` responde outro status.
 pub(crate) struct FakeMoodle {
     pub base_url: String,
     pub hits: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
-    routes: std::sync::Arc<std::sync::Mutex<Vec<(String, String)>>>,
+    routes: std::sync::Arc<std::sync::Mutex<Vec<(String, u16, String)>>>,
 }
 
 impl FakeMoodle {
@@ -15,6 +16,8 @@ impl FakeMoodle {
         let base_url = format!("http://{}", listener.local_addr().unwrap());
         let hits = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
         let hits_srv = hits.clone();
+        let routes: Vec<(String, u16, String)> =
+            routes.into_iter().map(|(p, b)| (p, 200, b)).collect();
         let routes = std::sync::Arc::new(std::sync::Mutex::new(routes));
         let routes_srv = routes.clone();
         std::thread::spawn(move || {
@@ -37,15 +40,21 @@ impl FakeMoodle {
                     .unwrap_or("/")
                     .to_string();
                 hits_srv.lock().unwrap().push(path.clone());
-                let body = routes_srv
+                let found = routes_srv
                     .lock()
                     .unwrap()
                     .iter()
-                    .find(|(route, _)| path == *route)
-                    .map(|(_, body)| body.clone());
-                let (status, body) = match body {
-                    Some(b) => ("200 OK", b),
-                    None => ("404 Not Found", String::new()),
+                    .find(|(route, _, _)| path == *route)
+                    .map(|(_, status, body)| (*status, body.clone()));
+                let (status, body) = found.unwrap_or_else(|| {
+                    (
+                        404,
+                        "<html><body><h1>Página não encontrada</h1></body></html>".to_string(),
+                    )
+                });
+                let status = match status {
+                    200 => "200 OK".to_string(),
+                    other => format!("{other} Erro"),
                 };
                 let _ = write!(
                     stream,
@@ -63,9 +72,13 @@ impl FakeMoodle {
 
     /// Cria ou troca a resposta de um caminho (para simular o Moodle mudando entre syncs).
     pub fn set_route(&self, path: &str, body: String) {
+        self.set_route_status(path, 200, body);
+    }
+
+    pub fn set_route_status(&self, path: &str, status: u16, body: String) {
         let mut routes = self.routes.lock().unwrap();
-        routes.retain(|(p, _)| p != path);
-        routes.push((path.to_string(), body));
+        routes.retain(|(p, _, _)| p != path);
+        routes.push((path.to_string(), status, body));
     }
 
     pub fn clear_hits(&self) {
