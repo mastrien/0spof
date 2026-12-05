@@ -52,13 +52,19 @@ impl FakeMoodle {
                         "<html><body><h1>Página não encontrada</h1></body></html>".to_string(),
                     )
                 });
-                let status = match status {
-                    200 => "200 OK".to_string(),
-                    other => format!("{other} Erro"),
+                // 3xx: o corpo da rota é o destino (`Location`)
+                let (status_line, location, body) = match status {
+                    200 => ("200 OK".to_string(), String::new(), body),
+                    300..=399 => (
+                        format!("{status} Redirect"),
+                        format!("Location: {body}\r\n"),
+                        String::new(),
+                    ),
+                    other => (format!("{other} Erro"), String::new(), body),
                 };
                 let _ = write!(
                     stream,
-                    "HTTP/1.1 {status}\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    "HTTP/1.1 {status_line}\r\n{location}Content-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
                     body.len()
                 );
             }

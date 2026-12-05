@@ -100,6 +100,15 @@ pub(crate) fn courses_to_crawl(courses: Vec<Course>, options: &SyncOptions) -> V
         .collect()
 }
 
+/// Resultado de baixar a lista de anexos de uma atividade.
+#[derive(Debug)]
+pub(crate) struct AttachmentBatch {
+    /// Anexos baixados agora.
+    pub cached: usize,
+    /// Primeiro erro (não fatal) entre os anexos que falharam; os demais foram tentados.
+    pub error: Option<SpofError>,
+}
+
 /// Orquestrador de raspagem e sincronização offline de cursos, atividades e recursos.
 pub struct CourseCrawler {
     db: Database,
@@ -242,7 +251,8 @@ impl CourseCrawler {
         };
 
         if let Some(list) = attachments {
-            self.download_attachments_list(&http, session, &activity, &list, allow_video)
+            let batch = self
+                .download_attachments_list(&http, session, &activity, &list, allow_video)
                 .await?;
             let cached_files = self.db.get_activity_files(activity.id)?;
             if let Some(primary) = cached_files
@@ -251,9 +261,11 @@ impl CourseCrawler {
             {
                 return Ok(primary.local_file_path.clone());
             }
-            return Err(SpofError::Validation(
-                "Não foi possível baixar o conteúdo deste recurso".to_string(),
-            ));
+            return Err(batch.error.unwrap_or_else(|| {
+                SpofError::Validation(
+                    "Não foi possível baixar o conteúdo deste recurso".to_string(),
+                )
+            }));
         }
 
         if let Some((path, mime)) = resource::download_activity_resource(
@@ -515,11 +527,12 @@ impl CourseCrawler {
         let extra = if attachments.is_empty() {
             0
         } else {
+            // a página já foi salva: anexo com erro não a invalida (só sessão expirada)
             match self
                 .download_attachments_list(http, session, act, &attachments, allow_video)
                 .await
             {
-                Ok(n) => n,
+                Ok(batch) => batch.cached,
                 Err(_) if ignore_attachment_errors => 0,
                 Err(e) => return Err(e),
             }
@@ -600,11 +613,12 @@ impl CourseCrawler {
         let extra = if attachments.is_empty() {
             0
         } else {
+            // a página já foi salva: anexo com erro não a invalida (só sessão expirada)
             match self
                 .download_attachments_list(http, session, act, &attachments, allow_video)
                 .await
             {
-                Ok(n) => n,
+                Ok(batch) => batch.cached,
                 Err(_) if ignore_attachment_errors => 0,
                 Err(e) => return Err(e),
             }
@@ -672,11 +686,12 @@ impl CourseCrawler {
         let extra = if parsed.attachments.is_empty() {
             0
         } else {
+            // a página já foi salva: anexo com erro não a invalida (só sessão expirada)
             match self
                 .download_attachments_list(http, session, act, &parsed.attachments, allow_video)
                 .await
             {
-                Ok(n) => n,
+                Ok(batch) => batch.cached,
                 Err(_) if ignore_attachment_errors => 0,
                 Err(e) => return Err(e),
             }
@@ -684,6 +699,9 @@ impl CourseCrawler {
         Ok((path_str, 1 + extra))
     }
 
+    /// Baixa os anexos que ainda não estão no disco. Um anexo com erro não impede os outros:
+    /// o primeiro erro volta em [`AttachmentBatch::error`]. Só sessão expirada (e falha do banco)
+    /// interrompe tudo, como `Err`.
     async fn download_attachments_list(
         &self,
         http: &reqwest::Client,
@@ -691,7 +709,7 @@ impl CourseCrawler {
         act: &Activity,
         attachments: &[AttachmentLink],
         allow_video: bool,
-    ) -> Result<usize> {
+    ) -> Result<AttachmentBatch> {
         let existing = self.db.get_activity_files(act.id).unwrap_or_default();
         let mut cached_urls: HashSet<String> = HashSet::new();
         let mut used_stems: HashSet<String> = HashSet::new();
@@ -708,6 +726,7 @@ impl CourseCrawler {
         }
 
         let mut cached = 0usize;
+        let mut first_error: Option<SpofError> = None;
         for att in order_attachments_pdf_first(attachments) {
             if cached_urls.contains(&att.url) {
                 continue;
@@ -746,10 +765,16 @@ impl CourseCrawler {
                     }
                 }
                 Ok(None) => {}
-                Err(e) => return Err(e),
+                Err(e @ SpofError::Authentication(_)) => return Err(e),
+                Err(e) => {
+                    first_error.get_or_insert(e);
+                }
             }
         }
-        Ok(cached)
+        Ok(AttachmentBatch {
+            cached,
+            error: first_error,
+        })
     }
 
     async fn cache_attachments(
@@ -761,6 +786,7 @@ impl CourseCrawler {
     ) -> usize {
         self.download_attachments_list(http, session, act, attachments, false)
             .await
+            .map(|batch| batch.cached)
             .unwrap_or(0)
     }
 
@@ -801,10 +827,11 @@ impl CourseCrawler {
                     .ok()
                     .flatten()
                     .is_some_and(|a| is_submitted_and_closed(&a, now));
-                if downloaded.is_ok() && closed_now {
+                let all_ok = matches!(downloaded, Ok(ref batch) if batch.error.is_none());
+                if all_ok && closed_now {
                     let _ = self.db.meta_set(&key, "1");
                 }
-                return downloaded.unwrap_or(0);
+                return downloaded.map(|batch| batch.cached).unwrap_or(0);
             }
             return 0;
         }

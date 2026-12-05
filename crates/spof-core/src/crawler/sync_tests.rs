@@ -986,3 +986,92 @@ async fn manual_download_reports_http_error() {
     assert!(err.to_string().contains("HTTP 500"), "{err}");
     assert!(db.get_activity_files(70).unwrap().is_empty());
 }
+
+/// Tarefa 60 (entregue, prazo em 2020) com dois anexos: `sumiu.pdf` e `ok.pdf`.
+fn assign_two_attachments(fake: &FakeMoodle) {
+    let base = fake.base_url.clone();
+    fake.set_route(
+        "/mod/assign/view.php?id=60",
+        format!(
+            r#"<html><h2>T</h2><table class="generaltable"><tr><th>Status de envio</th><td>Submetido para avaliação</td></tr><tr><th>Data de entrega</th><td>quarta, 12 nov. 2020, 23:59</td></tr></table><div id="intro"><a href="{base}/pluginfile.php/1/a/sumiu.pdf">sumiu.pdf</a> <a href="{base}/pluginfile.php/1/a/ok.pdf">ok.pdf</a></div></html>"#
+        ),
+    );
+}
+
+/// Revisão do #68: um anexo com erro HTTP não pode impedir os outros.
+#[tokio::test]
+async fn broken_attachment_does_not_block_the_others() {
+    let fake = assign_moodle();
+    assign_two_attachments(&fake);
+    fake.set_route("/pluginfile.php/1/a/ok.pdf", "%PDF-1.4 x".into());
+    let db = Database::open_in_memory().unwrap();
+    let tmp = tempfile::tempdir().unwrap();
+    let crawler = forum_crawler(&db, &fake, tmp.path());
+
+    crawler.sync_all().await.unwrap();
+    let labels: Vec<String> = db
+        .get_activity_files(60)
+        .unwrap()
+        .into_iter()
+        .map(|f| f.label)
+        .collect();
+    assert_eq!(
+        labels,
+        vec!["ok.pdf".to_string()],
+        "só o válido, sem lixo do 404"
+    );
+    assert!(
+        db.meta_get(&assign_checked_key(60)).unwrap().is_none(),
+        "com anexo falhando, a tarefa encerrada não é marcada (será reaberta)"
+    );
+
+    // o anexo volta: próxima sync reabre, baixa e só então marca
+    fake.set_route("/pluginfile.php/1/a/sumiu.pdf", "%PDF-1.4 y".into());
+    fake.clear_hits();
+    crawler.sync_all().await.unwrap();
+    assert!(fake.hit("/mod/assign/view.php?id=60"));
+    assert_eq!(db.get_activity_files(60).unwrap().len(), 2);
+    assert!(db.meta_get(&assign_checked_key(60)).unwrap().is_some());
+}
+
+#[tokio::test]
+async fn manual_download_uses_good_attachment_and_reports_when_all_fail() {
+    let fake = assign_moodle();
+    assign_two_attachments(&fake);
+    let db = Database::open_in_memory().unwrap();
+    let tmp = tempfile::tempdir().unwrap();
+    let crawler = forum_crawler(&db, &fake, tmp.path());
+    crawler.sync_all().await.unwrap();
+
+    // os dois fora do ar: o erro diz o status
+    let err = crawler.download_activity(60, false).await.unwrap_err();
+    assert!(err.to_string().contains("HTTP 404"), "{err}");
+
+    // um volta: o download manual entrega esse
+    fake.set_route("/pluginfile.php/1/a/ok.pdf", "%PDF-1.4 x".into());
+    let path = crawler.download_activity(60, false).await.unwrap();
+    // o falso serve tudo como text/html, então a extensão sai .html; o que importa é ser o `ok`
+    assert!(path.contains("60_ok."), "{path}");
+}
+
+#[tokio::test]
+async fn expired_session_still_aborts_attachment_list() {
+    let fake = assign_moodle();
+    assign_two_attachments(&fake);
+    let login = format!("{}/login/index.php", fake.base_url);
+    fake.set_route_status("/pluginfile.php/1/a/sumiu.pdf", 303, login);
+    fake.set_route("/login/index.php", "<html>login</html>".into());
+    fake.set_route("/pluginfile.php/1/a/ok.pdf", "%PDF-1.4 x".into());
+    let db = Database::open_in_memory().unwrap();
+    let tmp = tempfile::tempdir().unwrap();
+    let crawler = forum_crawler(&db, &fake, tmp.path());
+    crawler.sync_all().await.unwrap();
+
+    fake.clear_hits();
+    let err = crawler.download_activity(60, false).await.unwrap_err();
+    assert!(matches!(err, SpofError::Authentication(_)), "{err}");
+    assert!(
+        !fake.hit("/pluginfile.php/1/a/ok.pdf"),
+        "sessão expirada: não adianta tentar os próximos"
+    );
+}
