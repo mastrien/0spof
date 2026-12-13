@@ -113,3 +113,11 @@ publica quando todos subiram. Secrets do repositório: `TAURI_SIGNING_PRIVATE_KE
 `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`, `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD` e
 `ANDROID_KEY_ALIAS`. As chaves **precisam de backup**: sem a mesma chave, os apps instalados deixam
 de aceitar atualizações.
+
+Além dos arquivos com a versão no nome, cada release traz cópias com nome fixo, para links que
+sempre apontam para a versão mais recente
+(`https://github.com/mastrien/0spof/releases/latest/download/<arquivo>`):
+`0spof-desktop-windows-x64-setup.exe`, `0spof-desktop-windows-x64.msi`,
+`0spof-desktop-macos-aarch64.dmg`, `0spof-desktop-linux-x86_64.AppImage`,
+`0spof-desktop-linux-x86_64.deb`, `0spof-desktop-linux-x86_64.rpm` e `0spof-android.apk`. A CLI e o
+MCP (`0spof-<plataforma>` e `0spof-mcp-<plataforma>`) já têm nome fixo.
