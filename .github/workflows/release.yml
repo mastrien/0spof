@@ -78,6 +78,42 @@ jobs:
           releaseDraft: true
           includeUpdaterJson: true
 
+      # Cópias sem a versão no nome, para links fixos em releases/latest/download/
+      # (botões de download do site). Os arquivos versionados continuam: o
+      # atualizador do desktop os encontra pelo latest.json.
+      - name: Enviar instaladores com nome fixo
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          v="${GITHUB_REF_NAME#v}"
+          files=()
+          copy() {
+            local src
+            src="$(find target -path '*/bundle/*' -type f -name "$1" -print -quit)"
+            if [ -z "$src" ]; then
+              echo "::error::Instalador $1 não encontrado em target/**/bundle." && exit 1
+            fi
+            cp "$src" "$2"
+            files+=("$2")
+          }
+          case "$RUNNER_OS" in
+            Windows)
+              copy "0spof_${v}_x64-setup.exe" 0spof-desktop-windows-x64-setup.exe
+              copy "0spof_${v}_x64_en-US.msi" 0spof-desktop-windows-x64.msi
+              ;;
+            macOS)
+              copy "0spof_${v}_aarch64.dmg" 0spof-desktop-macos-aarch64.dmg
+              ;;
+            Linux)
+              copy "0spof_${v}_amd64.AppImage" 0spof-desktop-linux-x86_64.AppImage
+              copy "0spof_${v}_amd64.deb" 0spof-desktop-linux-x86_64.deb
+              copy "0spof-${v}-1.x86_64.rpm" 0spof-desktop-linux-x86_64.rpm
+              ;;
+          esac
+          gh release upload "$GITHUB_REF_NAME" "${files[@]}" --clobber
+
       - name: Compilar e enviar CLI e MCP (Windows)
         if: matrix.platform.is_windows
         shell: bash
@@ -157,7 +193,10 @@ jobs:
         run: |
           version="${GITHUB_REF_NAME#v}"
           cp build/app/outputs/flutter-apk/app-release.apk "0spof-$version.apk"
-          gh release upload "$GITHUB_REF_NAME" "0spof-$version.apk" --clobber
+          # Cópia com nome fixo para o link do site. É o mesmo arquivo, então o
+          # atualizador do app (primeiro asset .apk do release) baixa o mesmo APK.
+          cp build/app/outputs/flutter-apk/app-release.apk 0spof-android.apk
+          gh release upload "$GITHUB_REF_NAME" "0spof-$version.apk" 0spof-android.apk --clobber
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
