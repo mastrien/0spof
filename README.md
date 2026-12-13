@@ -113,3 +113,12 @@ publica quando todos subiram. Secrets do repositório: `TAURI_SIGNING_PRIVATE_KE
 `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`, `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD` e
 `ANDROID_KEY_ALIAS`. As chaves **precisam de backup**: sem a mesma chave, os apps instalados deixam
 de aceitar atualizações.
+
+## 🌐 Site
+
+A landing page fica em `site/` (HTML estático, sem build) e o `pages.yml` a publica no GitHub Pages
+a cada push na `main` que mexa em `site/`. Os botões de download montam o link a partir da versão do
+último release, lida da API do GitHub no navegador (com a versão do HTML como reserva). Por isso,
+se os nomes dos instaladores mudarem no `release.yml`, atualize também o `site/index.html`. As
+fontes (Inter, Space Grotesk e JetBrains Mono, licença OFL, em `site/fonts/`) são servidas pelo
+próprio site, sem chamar o Google Fonts.
