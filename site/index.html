@@ -1,0 +1,330 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>0spof — seus materiais do Moodle, mesmo offline</title>
+<meta name="description" content="O 0spof guarda materiais, prazos e notas do Moodle no seu computador e celular, para você continuar estudando quando o servidor sai do ar. Gratuito e de código aberto.">
+<meta property="og:title" content="0spof — o servidor caiu, seus estudos não">
+<meta property="og:description" content="Materiais, prazos e notas do Moodle no seu computador e celular, mesmo offline. Gratuito e de código aberto.">
+<meta property="og:type" content="website">
+<meta name="theme-color" content="#17233f">
+<link rel="icon" href="logo.svg" type="image/svg+xml">
+<link rel="preload" href="fonts/inter.woff2" as="font" type="font/woff2" crossorigin>
+<style>
+@font-face{font-family:Inter;src:url(fonts/inter.woff2) format("woff2");font-weight:400 700;font-display:swap}
+@font-face{font-family:"Space Grotesk";src:url(fonts/space-grotesk.woff2) format("woff2");font-weight:500 700;font-display:swap}
+@font-face{font-family:"JetBrains Mono";src:url(fonts/jetbrains-mono.woff2) format("woff2");font-weight:400 500;font-display:swap}
+html{scroll-behavior:smooth}
+*{box-sizing:border-box}
+body{margin:0;background:#f5f6fa}
+a{color:#2f5bea}a:hover{color:#2342b8}
+h1,h2,h3{font-family:"Space Grotesk",Inter,system-ui,sans-serif;margin:0}
+p{margin:0}
+.chip{font-family:"JetBrains Mono",monospace;font-size:.9em;background:#e6ecfd;color:#2342b8;padding:1px 6px;border-radius:6px}
+.seg button{border:0;background:transparent;color:#33405e;font:600 15px Inter,system-ui,sans-serif;padding:11px 20px;border-radius:9px;min-height:44px;cursor:pointer}
+.seg button[aria-pressed="true"]{background:#17233f;color:#fff}
+.seg button:focus-visible,.btn:focus-visible{outline:3px solid #2f5bea;outline-offset:2px}
+.btn{display:inline-flex;align-items:center;gap:10px;text-decoration:none;font-weight:600;padding:12px 21px;border-radius:10px;min-height:44px;border:1px solid transparent}
+.btn-1{background:#2f5bea;color:#fff}.btn-1:hover{background:#2342b8;color:#fff}
+.btn-2{background:#fff;color:#2342b8;border-color:#d5dbe8}.btn-2:hover{border-color:#2f5bea}
+.num{flex:none;width:32px;height:32px;border-radius:50%;background:#e6ecfd;color:#2342b8;font-weight:700;font-size:14px;display:flex;align-items:center;justify-content:center}
+.code{margin:4px 0 0;background:#17233f;color:#c5d0ea;border-radius:10px;padding:14px 16px;font:13px/1.6 "JetBrains Mono",monospace;overflow-x:auto}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+</style>
+</head>
+<body>
+<div style="font-family: Inter, ui-sans-serif, system-ui, sans-serif; color: #14203a; background: #f5f6fa; font-size: 16px; line-height: 1.55">
+
+<!-- NAV -->
+<header style="background: #17233f; color: #c5d0ea">
+<nav style="max-width: 1200px; margin: 0 auto; padding: 18px 24px; display: flex; flex-wrap: wrap; align-items: center; gap: 16px 32px">
+<a href="#topo" style="display: flex; align-items: center; gap: 10px; text-decoration: none; color: #ffffff; font-family: 'Space Grotesk', sans-serif; font-weight: 700; font-size: 22px"><img src="logo.svg" alt="" style="width: 36px; height: 36px">0spof</a>
+<div style="display: flex; flex-wrap: wrap; gap: 4px 24px; flex: 1 1 auto; font-size: 15px">
+<a href="#como" style="color: #c5d0ea; text-decoration: none; padding: 10px 0">Como funciona</a>
+<a href="#recursos" style="color: #c5d0ea; text-decoration: none; padding: 10px 0">Recursos</a>
+<a href="#limites" style="color: #c5d0ea; text-decoration: none; padding: 10px 0">O que não faz</a>
+<a href="#devs" style="color: #c5d0ea; text-decoration: none; padding: 10px 0">Para devs</a>
+</div>
+<a href="https://github.com/mastrien/0spof" style="color: #c5d0ea; text-decoration: none; font-size: 15px; padding: 10px 0">GitHub</a>
+<a href="#baixar" style="background: #2f5bea; color: #ffffff; text-decoration: none; font-weight: 600; font-size: 15px; padding: 11px 20px; border-radius: 10px">Baixar grátis</a>
+</nav>
+
+<!-- HERO -->
+<section id="topo" style="max-width: 1200px; margin: 0 auto; padding: 72px 24px 96px; display: flex; flex-wrap: wrap; gap: 56px; align-items: center">
+<div style="flex: 1 1 460px; min-width: 0; display: flex; flex-direction: column; gap: 24px">
+<span style="align-self: flex-start; background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.16); color: #c5d0ea; font-size: 13px; font-weight: 500; padding: 6px 14px; border-radius: 999px">v0.7.0 · leitor de PDF integrado e reconexão automática</span>
+<h1 style="color: #ffffff; font-size: clamp(40px, 5.4vw, 64px); line-height: 1.04; letter-spacing: -0.02em; font-weight: 700">O servidor caiu.<br>Seus estudos, não.</h1>
+<p style="font-size: 19px; color: #c5d0ea; max-width: 34em">O 0spof guarda materiais, prazos e notas da sua faculdade no computador e no celular. Quando a plataforma sai do ar, você continua lendo, consultando e se organizando — sem internet e sem depender de um único servidor.</p>
+<div style="display: flex; flex-wrap: wrap; gap: 12px">
+<a href="#baixar" data-pick="desktop" style="background: #2f5bea; color: #ffffff; text-decoration: none; font-weight: 600; padding: 14px 24px; border-radius: 10px; font-size: 16px">Baixar para desktop</a>
+<a href="#baixar" data-pick="android" style="background: transparent; color: #ffffff; text-decoration: none; font-weight: 600; padding: 13px 23px; border-radius: 10px; border: 1px solid rgba(255,255,255,0.3); font-size: 16px">App Android</a>
+</div>
+<p style="font-size: 14px; color: #a9b8dc">Gratuito e de código aberto (MIT) · Seus dados ficam só no seu aparelho</p>
+</div>
+
+<!-- hero mock -->
+<div style="flex: 1 1 440px; min-width: 0; background: #ffffff; border-radius: 16px; border: 1px solid #e3e7f0; box-shadow: 0 24px 60px rgba(0,0,0,0.28); overflow: hidden; color: #14203a">
+<div style="display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 20px; border-bottom: 1px solid #eef1f7; flex-wrap: wrap">
+<strong style="font-size: 15px">Próximos prazos</strong>
+<span style="display: inline-flex; align-items: center; gap: 8px; background: #fbe5e1; color: #9b2c1a; font-size: 13px; font-weight: 600; padding: 5px 12px; border-radius: 999px"><svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><circle cx="5" cy="5" r="4" fill="#c2410c"></circle></svg>Moodle inacessível · modo offline</span>
+</div>
+<div style="padding: 8px 20px 20px; display: flex; flex-direction: column">
+<div style="display: flex; gap: 14px; align-items: center; padding: 14px 0; border-bottom: 1px solid #eef1f7">
+<div style="flex: 1; min-width: 0"><p style="font-weight: 600">Lista 4 — Estruturas de Dados</p><p style="font-size: 13px; color: #5b6783">Enunciado e 2 anexos salvos neste aparelho</p></div>
+<span style="background: #fcf0d8; color: #7a4b0a; font-size: 12px; font-weight: 600; padding: 4px 10px; border-radius: 999px; white-space: nowrap">amanhã 23:59</span>
+</div>
+<div style="display: flex; gap: 14px; align-items: center; padding: 14px 0; border-bottom: 1px solid #eef1f7">
+<div style="flex: 1; min-width: 0"><p style="font-weight: 600">Relatório de Física Experimental</p><p style="font-size: 13px; color: #5b6783">Arquivo registrado na fila · SHA-256 + carimbo de tempo</p></div>
+<span style="background: #e6ecfd; color: #2342b8; font-size: 12px; font-weight: 600; padding: 4px 10px; border-radius: 999px; white-space: nowrap">na fila</span>
+</div>
+<div style="display: flex; gap: 14px; align-items: center; padding: 14px 0; border-bottom: 1px solid #eef1f7">
+<div style="flex: 1; min-width: 0"><p style="font-weight: 600">Questionário 2 — Cálculo II</p><p style="font-size: 13px; color: #5b6783">Entregue · nota 8,5</p></div>
+<span style="background: #e3f4ec; color: #146240; font-size: 12px; font-weight: 600; padding: 4px 10px; border-radius: 999px; white-space: nowrap">entregue</span>
+</div>
+<div style="display: flex; gap: 12px; align-items: center; margin-top: 16px; background: #f5f6fa; border-radius: 10px; padding: 12px 14px">
+<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#2f5bea" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><path d="M14 2v6h6"></path></svg>
+<p style="flex: 1; font-size: 14px; color: #33405e">Apostila_Unidade3.pdf</p>
+<span style="font-size: 13px; font-weight: 600; color: #2342b8">Ler PDF</span>
+</div>
+</div>
+</div>
+</section>
+</header>
+
+<!-- PROBLEMA -->
+<section style="max-width: 1200px; margin: 0 auto; padding: 88px 24px 24px">
+<p style="font-size: 14px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: #2f5bea">O problema</p>
+<h2 style="font-size: clamp(30px, 3.4vw, 42px); line-height: 1.15; margin-top: 10px; max-width: 22em">Toda a sua vida acadêmica depende de um único servidor.</h2>
+<p style="font-size: 18px; color: #33405e; margin-top: 16px; max-width: 44em">Em engenharia, isso tem nome: <strong>ponto único de falha</strong> (SPOF). Se ele cai, tudo cai junto. O 0spof (zero SPOF) guarda uma cópia do seu material no seu aparelho, para que uma instabilidade no servidor não interrompa os seus estudos.</p>
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 20px; margin-top: 40px">
+<div style="background: #ffffff; border: 1px solid #e3e7f0; border-radius: 16px; padding: 24px"><h3 style="font-size: 19px">Manutenção na véspera da prova</h3><p style="color: #5b6783; margin-top: 8px">A página dá erro 503 justo quando você precisa da apostila. Com o 0spof, ela já está no seu disco.</p></div>
+<div style="background: #ffffff; border: 1px solid #e3e7f0; border-radius: 16px; padding: 24px"><h3 style="font-size: 19px">Sem internet, sem prazo</h3><p style="color: #5b6783; margin-top: 8px">No ônibus ou com o Wi-Fi fora, você ainda vê o que vence esta semana e o que falta entregar.</p></div>
+<div style="background: #ffffff; border: 1px solid #e3e7f0; border-radius: 16px; padding: 24px"><h3 style="font-size: 19px">Arquivo pronto, servidor fora</h3><p style="color: #5b6783; margin-top: 8px">Registre o arquivo com hash e carimbo de tempo enquanto espera o Moodle voltar para entregar.</p></div>
+</div>
+</section>
+
+<!-- COMO FUNCIONA -->
+<section id="como" style="max-width: 1200px; margin: 0 auto; padding: 88px 24px 24px">
+<p style="font-size: 14px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: #2f5bea">Como funciona</p>
+<h2 style="font-size: clamp(30px, 3.4vw, 42px); line-height: 1.15; margin-top: 10px">Três passos, uma vez.</h2>
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 32px; margin-top: 40px">
+<div style="display: flex; flex-direction: column; gap: 10px"><span style="font-family: 'Space Grotesk', sans-serif; font-size: 40px; font-weight: 700; color: #2f5bea; line-height: 1">01</span><h3 style="font-size: 21px">Entre no Moodle pelo app</h3><p style="color: #5b6783">Faça login normalmente. O 0spof usa a sessão aberta para ler suas disciplinas, e tudo fica no seu aparelho.</p></div>
+<div style="display: flex; flex-direction: column; gap: 10px"><span style="font-family: 'Space Grotesk', sans-serif; font-size: 40px; font-weight: 700; color: #2f5bea; line-height: 1">02</span><h3 style="font-size: 21px">Sincronize</h3><p style="color: #5b6783">Disciplinas, PDFs, livros, fóruns, tarefas e notas são baixados. Disciplinas silenciadas ficam de fora.</p></div>
+<div style="display: flex; flex-direction: column; gap: 10px"><span style="font-family: 'Space Grotesk', sans-serif; font-size: 40px; font-weight: 700; color: #2f5bea; line-height: 1">03</span><h3 style="font-size: 21px">Estude de qualquer lugar</h3><p style="color: #5b6783">Tudo abre offline. Quando o Moodle volta, o app percebe e sincroniza sozinho.</p></div>
+</div>
+</section>
+
+<!-- RECURSOS -->
+<section id="recursos" style="max-width: 1200px; margin: 0 auto; padding: 88px 24px 24px">
+<p style="font-size: 14px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: #2f5bea">Recursos</p>
+<h2 style="font-size: clamp(30px, 3.4vw, 42px); line-height: 1.15; margin-top: 10px">Feito para a semana de provas.</h2>
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 20px; margin-top: 40px">
+<div style="background: #ffffff; border: 1px solid #e3e7f0; border-radius: 16px; padding: 28px; display: flex; flex-direction: column; gap: 10px">
+<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#2f5bea" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><path d="M7 10l5 5 5-5"></path><path d="M12 15V3"></path></svg>
+<h3 style="font-size: 19px">Tudo salvo, em formato real</h3><p style="color: #5b6783">PDFs, Office e OpenDocument, ZIPs, áudios, livros, rótulos e fóruns com anexos — com a extensão certa.</p></div>
+<div style="background: #ffffff; border: 1px solid #e3e7f0; border-radius: 16px; padding: 28px; display: flex; flex-direction: column; gap: 10px">
+<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#2f5bea" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"></path><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"></path></svg>
+<h3 style="font-size: 19px">Leitor de PDF integrado</h3><p style="color: #5b6783">Abra apostilas e enunciados dentro do app, sem internet, com um clique em "Ler PDF".</p></div>
+<div style="background: #ffffff; border: 1px solid #e3e7f0; border-radius: 16px; padding: 28px; display: flex; flex-direction: column; gap: 10px">
+<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#2f5bea" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="M21 21l-4.3-4.3"></path></svg>
+<h3 style="font-size: 19px">Busca global (Ctrl K)</h3><p style="color: #5b6783">Encontre qualquer disciplina, atividade ou material salvo no aparelho em segundos.</p></div>
+<div style="background: #ffffff; border: 1px solid #e3e7f0; border-radius: 16px; padding: 28px; display: flex; flex-direction: column; gap: 10px">
+<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#2f5bea" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4" width="14" height="11" rx="2"></rect><rect x="17" y="8" width="5" height="12" rx="1"></rect><path d="M6 19h6"></path></svg>
+<h3 style="font-size: 19px">Celular sincroniza com o PC</h3><p style="color: #5b6783">Leia um QR code uma vez e o app Android recebe o que o desktop baixou, pela rede de casa.</p></div>
+<div style="background: #ffffff; border: 1px solid #e3e7f0; border-radius: 16px; padding: 28px; display: flex; flex-direction: column; gap: 10px">
+<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#2f5bea" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4 4 10-10"></path><path d="M12 2a10 10 0 1 0 10 10"></path></svg>
+<h3 style="font-size: 19px">Monitor de conexão</h3><p style="color: #5b6783">Diferencia "Moodle inacessível" de "sessão expirada" e volta a sincronizar quando o acesso retorna.</p></div>
+<div style="background: #ffffff; border: 1px solid #e3e7f0; border-radius: 16px; padding: 28px; display: flex; flex-direction: column; gap: 10px">
+<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#2f5bea" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="2"></rect><path d="M8 10V7a4 4 0 0 1 8 0v3"></path></svg>
+<h3 style="font-size: 19px">Fila de entregas com carimbo</h3><p style="color: #5b6783">Registre o arquivo pronto com hash SHA-256 e carimbo de tempo RFC 3161 enquanto o servidor está fora.</p></div>
+</div>
+</section>
+
+<!-- LIMITES -->
+<section id="limites" style="max-width: 1200px; margin: 0 auto; padding: 88px 24px 24px">
+<div style="background: #ffffff; border: 1px solid #e3e7f0; border-radius: 16px; padding: 40px; display: flex; flex-wrap: wrap; gap: 40px">
+<div style="flex: 1 1 320px; min-width: 0">
+<p style="font-size: 14px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: #b45309">Sem letra miúda</p>
+<h2 style="font-size: clamp(28px, 3vw, 36px); line-height: 1.15; margin-top: 10px">O que o 0spof não faz.</h2>
+<p style="color: #5b6783; margin-top: 12px">Preferimos que você saiba antes de confiar o seu semestre a ele.</p>
+</div>
+<ul style="flex: 2 1 480px; min-width: 0; margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 16px">
+<li style="display: flex; gap: 14px"><span style="flex: none; width: 8px; height: 8px; border-radius: 50%; background: #b45309; margin-top: 9px"></span><p><strong>Não envia nada ao Moodle.</strong> A entrega continua sendo feita por você, quando a plataforma voltar.</p></li>
+<li style="display: flex; gap: 14px"><span style="flex: none; width: 8px; height: 8px; border-radius: 50%; background: #b45309; margin-top: 9px"></span><p><strong>O carimbo de tempo não é prova de entrega.</strong> Ele registra que o arquivo existia naquele momento; a assinatura do token não é verificada pelo app.</p></li>
+<li style="display: flex; gap: 14px"><span style="flex: none; width: 8px; height: 8px; border-radius: 50%; background: #b45309; margin-top: 9px"></span><p><strong>O banco local não é cifrado.</strong> Proteja o disco do computador. No celular, o cookie de sessão fica no Keystore do Android.</p></li>
+<li style="display: flex; gap: 14px"><span style="flex: none; width: 8px; height: 8px; border-radius: 50%; background: #b45309; margin-top: 9px"></span><p><strong>A sincronização PC–celular é para a rede de casa.</strong> Não exponha a porta na internet.</p></li>
+</ul>
+</div>
+</section>
+
+<!-- PRIVACIDADE + DEVS -->
+<section id="devs" style="max-width: 1200px; margin: 0 auto; padding: 88px 24px 24px">
+<div style="display: flex; flex-direction: column; gap: 16px; max-width: 760px">
+<p style="font-size: 14px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: #2f5bea">Seus dados, seu aparelho</p>
+<h2 style="font-size: clamp(30px, 3.4vw, 42px); line-height: 1.15">Sem nuvem no meio. E com servidor MCP para agentes de IA.</h2>
+<p style="color: #33405e; font-size: 17px">Nada sai do seu computador ou celular. O código é aberto, escrito em Rust e testado no CI. Quem quiser pode conectar o Claude, o Codex ou o Antigravity aos seus prazos e materiais pelo <code class="chip">0spof-mcp</code>.</p>
+<a href="#mcp" style="align-self: flex-start; font-weight: 600; padding: 10px 0">Ver como configurar no seu agente ↓</a>
+</div>
+</section>
+
+<!-- DOWNLOAD -->
+<section id="baixar" style="max-width: 1200px; margin: 0 auto; padding: 88px 24px 24px">
+<p style="font-size: 14px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: #2f5bea">Baixar</p>
+<h2 style="font-size: clamp(30px, 3.4vw, 42px); line-height: 1.15; margin-top: 10px">Seus materiais, sempre com você.</h2>
+<p style="font-size: 18px; color: #33405e; margin-top: 12px">Versão <span data-version>0.7.0</span>, gratuita e de código aberto. Escolha onde quer instalar:</p>
+<div id="platforms" class="seg" role="group" aria-label="Plataforma" style="display: inline-flex; flex-wrap: wrap; gap: 4px; background: #e3e7f0; padding: 4px; border-radius: 12px; margin-top: 24px"></div>
+<div style="margin-top: 20px; background: #ffffff; border: 1px solid #e3e7f0; border-radius: 16px; padding: 32px; display: flex; flex-wrap: wrap; gap: 32px 48px">
+<div style="flex: 1 1 280px; min-width: 0; display: flex; flex-direction: column; gap: 14px">
+<h3 id="plat-name" style="font-size: 24px"></h3>
+<p id="plat-req" style="color: #5b6783"></p>
+<div id="plat-downloads" style="display: flex; flex-direction: column; gap: 10px; align-items: flex-start"></div>
+<p style="font-size: 13px; color: #5b6783">Versão <span data-version>0.7.0</span> · <a href="https://github.com/mastrien/0spof/releases">todas as versões e notas no GitHub</a></p>
+</div>
+<ol id="plat-steps" style="flex: 2 1 460px; min-width: 0; margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 20px"></ol>
+</div>
+</section>
+
+<!-- MCP -->
+<section id="mcp" style="max-width: 1200px; margin: 0 auto; padding: 56px 24px 96px">
+<div style="background: #ffffff; border: 1px solid #e3e7f0; border-radius: 16px; padding: 32px; display: flex; flex-direction: column; gap: 20px">
+<div style="display: flex; flex-direction: column; gap: 8px; max-width: 760px">
+<p style="font-size: 14px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: #2f5bea">Opcional · agentes de IA</p>
+<h3 style="font-size: 28px; line-height: 1.2">Conecte o 0spof ao seu agente</h3>
+<p style="color: #33405e">O <code class="chip">0spof-mcp</code> deixa o agente consultar prazos, disciplinas e materiais e cuidar da fila de entregas. Ele roda no computador e lê o mesmo banco do app desktop.</p>
+</div>
+<div style="background: #f5f6fa; border-radius: 10px; padding: 14px 16px; display: flex; flex-direction: column; gap: 4px">
+<p style="font-weight: 600">Antes de tudo: baixe o servidor MCP para <span id="mcp-os"></span></p>
+<p style="color: #5b6783">Guarde o arquivo numa pasta fixa, como a dos exemplos abaixo. <span id="mcp-prep"></span></p>
+<a id="mcp-download" class="btn btn-2" href="#" style="align-self: flex-start; margin-top: 6px"></a>
+<p id="mcp-android" hidden style="color: #7a4b0a; font-size: 14px">O MCP não roda no celular: o download e os caminhos abaixo são do Windows. Escolha macOS ou Linux acima para ver os deles.</p>
+</div>
+<div id="agents" class="seg" role="group" aria-label="Agente" style="display: inline-flex; flex-wrap: wrap; gap: 4px; background: #e3e7f0; padding: 4px; border-radius: 12px; align-self: flex-start"></div>
+<ol id="agent-steps" style="margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 20px"></ol>
+<p style="font-size: 14px; color: #5b6783">Troque SEU_USUARIO pelo seu nome de usuário. O caminho do banco é o padrão do app desktop. Deixe o desktop sincronizado: o agente vê o que ele baixou.</p>
+</div>
+</section>
+
+<!-- FOOTER -->
+<footer style="border-top: 1px solid #e3e7f0; background: #ffffff">
+<div style="max-width: 1200px; margin: 0 auto; padding: 28px 24px; display: flex; flex-wrap: wrap; gap: 12px 32px; align-items: center; font-size: 14px; color: #5b6783">
+<span style="display: flex; align-items: center; gap: 8px; font-weight: 600; color: #14203a"><img src="logo.svg" alt="" style="width: 24px; height: 24px">0spof</span>
+<span style="flex: 1 1 auto">Licença MIT · Projeto independente, sem vínculo com o Moodle ou com instituições de ensino.</span>
+<a href="https://github.com/mastrien/0spof">github.com/mastrien/0spof</a>
+</div>
+</footer>
+</div>
+
+<script>
+(() => {
+const REPO = 'mastrien/0spof';
+let V = '0.7.0';
+const state = { platform: 'windows', agent: 'claude-desktop' };
+const ICON = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><path d="M7 10l5 5 5-5"></path><path d="M12 15V3"></path></svg>';
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+function data() {
+const DL = 'https://github.com/mastrien/0spof/releases/latest/download/';
+const P = {
+windows: { label: 'Windows', name: 'Windows 10 ou 11 (64 bits)', req: 'Instalador com atualização automática pelo próprio app. Use o .exe; o .msi é para quem prefere o Windows Installer ou instala em vários computadores.', downloads: [
+{ text: 'Baixar instalador (.exe)', url: DL + '0spof_' + V + '_x64-setup.exe' },
+{ text: 'Baixar .msi', url: DL + '0spof_' + V + '_x64_en-US.msi' }], steps: [
+{ title: 'Baixe o instalador', text: 'Clique em "Baixar instalador (.exe)". Se preferir o Windows Installer, use "Baixar .msi".' },
+{ title: 'Execute o instalador', text: 'Se o Windows SmartScreen avisar, clique em "Mais informações" e depois em "Executar assim mesmo". O aviso aparece porque o instalador ainda não tem certificado de assinatura de código.' },
+{ title: 'Entre no Moodle e sincronize', text: 'Abra o 0spof, faça login no Moodle da sua instituição e rode a primeira sincronização.' },
+{ title: 'Pronto', text: 'As próximas versões chegam pelo atualizador do próprio app.' }] },
+macos: { label: 'macOS', name: 'macOS com Apple Silicon', req: 'Macs com chip M1 ou mais recente.', downloads: [
+{ text: 'Baixar para Mac (.dmg)', url: DL + '0spof_' + V + '_aarch64.dmg' }], steps: [
+{ title: 'Baixe a imagem de disco', text: 'Clique em "Baixar para Mac (.dmg)".' },
+{ title: 'Arraste para Aplicativos', text: 'Abra o .dmg e arraste o 0spof para a pasta Aplicativos.' },
+{ title: 'Libere a primeira abertura', text: 'O app ainda não é autenticado pela Apple, então o macOS pode bloquear a abertura. Vá em Ajustes do Sistema › Privacidade e Segurança e clique em "Abrir Mesmo Assim".' },
+{ title: 'Entre no Moodle e sincronize', text: 'Faça login pelo app: a sessão é capturada automaticamente, sem copiar cookie à mão.' }] },
+linux: { label: 'Linux', name: 'Linux (x86_64)', req: 'AppImage roda em qualquer distribuição. O .deb é para Debian, Ubuntu e Mint; o .rpm, para Fedora e openSUSE.', downloads: [
+{ text: 'Baixar AppImage', url: DL + '0spof_' + V + '_amd64.AppImage' },
+{ text: 'Baixar .deb (Debian/Ubuntu)', url: DL + '0spof_' + V + '_amd64.deb' },
+{ text: 'Baixar .rpm (Fedora)', url: DL + '0spof-' + V + '-1.x86_64.rpm' }], steps: [
+{ title: 'Baixe o formato da sua distribuição', text: 'Na dúvida, use o AppImage: ele não precisa de instalação.' },
+{ title: 'Instale', text: 'Pelo terminal, na pasta do download, use o comando do formato que você baixou.', code: '# AppImage\nchmod +x 0spof_' + V + '_amd64.AppImage\n./0spof_' + V + '_amd64.AppImage\n\n# Debian / Ubuntu\nsudo apt install ./0spof_' + V + '_amd64.deb\n\n# Fedora\nsudo dnf install ./0spof-' + V + '-1.x86_64.rpm' },
+{ title: 'Entre no Moodle e sincronize', text: 'Faça login pelo app: a sessão é capturada automaticamente. O app usa o WebKitGTK, que os pacotes .deb e .rpm instalam como dependência.' }] },
+android: { label: 'Android', name: 'Android', req: 'APK assinado, com atualização pelo próprio app.', downloads: [
+{ text: 'Baixar APK', url: DL + '0spof-' + V + '.apk' }], steps: [
+{ title: 'Baixe o APK no celular', text: 'Abra esta página no celular e toque em "Baixar APK".' },
+{ title: 'Permita a instalação', text: 'Quando o Android pedir, permita instalar apps vindos do navegador e confirme a instalação.' },
+{ title: 'Escolha como trazer seus dados', text: 'Entre no Moodle pelo próprio app, ou vá em Ajustes › Parear com o PC e leia o QR code mostrado em Configurações no app desktop. As duas formas funcionam juntas.' },
+{ title: 'Atualizações', text: 'O app avisa quando há versão nova, baixa o APK conferindo o sha256 e abre o instalador do sistema para você confirmar.' }] }
+};
+const osKey = state.platform === 'android' ? 'windows' : state.platform;
+const OS = {
+windows: { os: 'Windows', file: '0spof-mcp-windows-x86_64.exe', prep: '', cmd: 'C:/Users/SEU_USUARIO/0spof/0spof-mcp-windows-x86_64.exe', db: 'C:/Users/SEU_USUARIO/AppData/Local/0spof/0spof.db' },
+macos: { os: 'macOS', file: '0spof-mcp-macos-aarch64', prep: 'Depois, rode chmod +x no arquivo.', cmd: '/Users/SEU_USUARIO/0spof/0spof-mcp-macos-aarch64', db: '/Users/SEU_USUARIO/.local/share/0spof/0spof.db' },
+linux: { os: 'Linux', file: '0spof-mcp-linux-x86_64', prep: 'Depois, rode chmod +x no arquivo.', cmd: '/home/SEU_USUARIO/0spof/0spof-mcp-linux-x86_64', db: '/home/SEU_USUARIO/.local/share/0spof/0spof.db' }
+}[osKey];
+const json = '{\n  "mcpServers": {\n    "0spof": {\n      "command": "' + OS.cmd + '",\n      "env": {\n        "SPOF_DB_PATH": "' + OS.db + '"\n      }\n    }\n  }\n}';
+const toml = "[mcp_servers.0spof]\ncommand = '" + OS.cmd + "'\n\n[mcp_servers.0spof.env]\nSPOF_DB_PATH = '" + OS.db + "'";
+const A = {
+'claude-desktop': { label: 'Claude Desktop', steps: [
+{ title: 'Abra o arquivo de configuração', text: 'No Claude Desktop, vá em Configurações › Desenvolvedor › Editar configuração. Isso abre o claude_desktop_config.json.' },
+{ title: 'Adicione o 0spof', text: 'Cole o bloco abaixo. Se o arquivo já tiver outros servidores, acrescente só a entrada "0spof" dentro de "mcpServers".', code: json },
+{ title: 'Reinicie o Claude Desktop', text: 'Feche e abra o app. As ferramentas do 0spof aparecem no menu de ferramentas da conversa.' }] },
+'claude-code': { label: 'Claude Code', steps: [
+{ title: 'Registre o servidor', text: 'No terminal, rode o comando abaixo. O --scope user deixa o 0spof disponível em todos os projetos.', code: 'claude mcp add 0spof --scope user \\\n  -e SPOF_DB_PATH="' + OS.db + '" \\\n  -- "' + OS.cmd + '"' },
+{ title: 'Confira', text: 'Rode claude mcp list, ou digite /mcp dentro de uma sessão, e veja o 0spof conectado.' }] },
+codex: { label: 'Codex', steps: [
+{ title: 'Abra a configuração do Codex', text: 'Edite ~/.codex/config.toml. O mesmo arquivo vale para o Codex CLI, o app e a extensão de IDE.' },
+{ title: 'Adicione o 0spof', text: 'Acrescente as linhas abaixo no fim do arquivo.', code: toml },
+{ title: 'Confira', text: 'Abra uma nova sessão do Codex e digite /mcp para ver o 0spof na lista.' }] },
+antigravity: { label: 'Antigravity', steps: [
+{ title: 'Abra a configuração de MCP', text: 'No painel do agente, abra o menu "…" › MCP Servers › Manage MCP Servers › View raw config. Isso abre o mcp_config.json.' },
+{ title: 'Adicione o 0spof', text: 'Cole o bloco abaixo, mesclando com o que já existir em "mcpServers".', code: json },
+{ title: 'Atualize a lista', text: 'Salve o arquivo e volte a Manage MCP Servers: o 0spof aparece com as suas ferramentas.' }] }
+};
+
+return { P, OS, A };
+}
+const stepsHtml = (steps) => steps.map((s, i) => `<li style="display: flex; gap: 16px"><span class="num">${i + 1}</span><div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px"><p style="font-weight: 600">${esc(s.title)}</p><p style="color: #5b6783">${esc(s.text)}</p>${s.code ? `<pre class="code">${esc(s.code)}</pre>` : ''}</div></li>`).join('');
+const segHtml = (obj, current, kind) => Object.keys(obj).map((k) => `<button type="button" data-${kind}="${k}" aria-pressed="${k === current}">${esc(obj[k].label)}</button>`).join('');
+function render() {
+const { P, OS, A } = data();
+const plat = P[state.platform];
+const agent = A[state.agent];
+document.getElementById('platforms').innerHTML = segHtml(P, state.platform, 'platform');
+document.getElementById('plat-name').textContent = plat.name;
+document.getElementById('plat-req').textContent = plat.req;
+document.getElementById('plat-downloads').innerHTML = plat.downloads.map((d, i) => `<a class="btn ${i === 0 ? 'btn-1' : 'btn-2'}" href="${esc(d.url)}">${ICON}${esc(d.text)}</a>`).join('');
+document.getElementById('plat-steps').innerHTML = stepsHtml(plat.steps);
+document.getElementById('mcp-os').textContent = OS.os;
+document.getElementById('mcp-prep').textContent = OS.prep;
+const mcp = document.getElementById('mcp-download');
+mcp.href = 'https://github.com/' + REPO + '/releases/latest/download/' + OS.file;
+mcp.innerHTML = ICON + 'Baixar ' + esc(OS.file);
+document.getElementById('mcp-android').hidden = state.platform !== 'android';
+document.getElementById('agents').innerHTML = segHtml(A, state.agent, 'agent');
+document.getElementById('agent-steps').innerHTML = stepsHtml(agent.steps);
+document.querySelectorAll('[data-version]').forEach((el) => { el.textContent = V; });
+}
+document.addEventListener('click', (e) => {
+const b = e.target.closest('[data-platform],[data-agent],[data-pick]');
+if (!b) return;
+if (b.dataset.platform) state.platform = b.dataset.platform;
+else if (b.dataset.agent) state.agent = b.dataset.agent;
+else if (b.dataset.pick === 'android') state.platform = 'android';
+else if (state.platform === 'android') state.platform = guessDesktop();
+render();
+});
+function guessDesktop() {
+const ua = navigator.userAgent;
+return /Mac OS X|Macintosh/i.test(ua) ? 'macos' : /Linux/i.test(ua) && !/Android/i.test(ua) ? 'linux' : 'windows';
+}
+state.platform = /Android/i.test(navigator.userAgent) ? 'android' : guessDesktop();
+render();
+// Versão mais recente: os nomes dos arquivos levam a versão, então ela vem da API do GitHub.
+fetch('https://api.github.com/repos/' + REPO + '/releases/latest', { headers: { Accept: 'application/vnd.github+json' } })
+.then((r) => (r.ok ? r.json() : null))
+.then((rel) => {
+const v = rel && typeof rel.tag_name === 'string' ? rel.tag_name.replace(/^v/, '') : null;
+if (v && /^\d+\.\d+\.\d+$/.test(v) && v !== V) { V = v; render(); }
+})
+.catch(() => {});
+})();
+</script>
+</body>
+</html>

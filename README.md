@@ -121,3 +121,12 @@ sempre apontam para a versão mais recente
 `0spof-desktop-macos-aarch64.dmg`, `0spof-desktop-linux-x86_64.AppImage`,
 `0spof-desktop-linux-x86_64.deb`, `0spof-desktop-linux-x86_64.rpm` e `0spof-android.apk`. A CLI e o
 MCP (`0spof-<plataforma>` e `0spof-mcp-<plataforma>`) já têm nome fixo.
+
+## 🌐 Site
+
+A landing page fica em `site/` (HTML estático, sem build) e o `pages.yml` a publica no GitHub Pages
+a cada push na `main` que mexa em `site/`. Os botões de download montam o link a partir da versão do
+último release, lida da API do GitHub no navegador (com a versão do HTML como reserva). Por isso,
+se os nomes dos instaladores mudarem no `release.yml`, atualize também o `site/index.html`. As
+fontes (Inter, Space Grotesk e JetBrains Mono, licença OFL, em `site/fonts/`) são servidas pelo
+próprio site, sem chamar o Google Fonts.
